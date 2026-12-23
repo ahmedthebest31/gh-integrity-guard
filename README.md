@@ -1,9 +1,9 @@
 # GitHub Integrity Guard
 
-[![License](https://img.shields.io/github/license/ahmedthebest31/gh-integrity-guard?color=brightgreen)](LICENSE)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install-1a73e8?logo=chrome&logoColor=white)](https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla)
-[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Install-ff7139?logo=firefox&logoColor=white)](https://addons.mozilla.org/firefox/addon/github-integrity-guard/)
+[![license: GPL-3.0](https://img.shields.io/github/license/ahmedthebest31/gh-integrity-guard?color=brightgreen)](LICENSE)
+[![PRs: welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Chrome Web Store: Install](https://img.shields.io/badge/Chrome_Web_Store-Install-1a73e8?logo=chrome&logoColor=white)](https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla)
+[![Firefox Add-ons: Install](https://img.shields.io/badge/Firefox_Add--ons-Install-ff7139?logo=firefox&logoColor=white)](https://addons.mozilla.org/firefox/addon/github-integrity-guard/)
 
 GitHub Integrity Guard is a browser extension that shows a clear trust score from 0 to 100 on every GitHub repository you visit. It reads public repository data through the official GitHub API, calculates the score entirely inside your browser, and shows the result in the repository sidebar (or as a floating card when the sidebar is missing).
 
