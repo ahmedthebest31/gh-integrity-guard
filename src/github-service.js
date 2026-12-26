@@ -206,18 +206,65 @@ const parseRetryAfter = (headers) => {
   return null;
 };
 
+/**
+ * A hung request used to leave the card saying "Checking this repository…"
+ * forever. Fifteen seconds is long enough for a slow mobile connection and
+ * short enough that the card can recover on the same page view.
+ */
+export const REQUEST_TIMEOUTS = { request: 15000 };
+const RETRY_DELAY_MS = 400;
+
+const fetchWithTimeout = async (url, token) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUTS.request);
+  try {
+    return await fetch(url, { headers: buildHeaders(token), signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const readJson = async (response, authenticated) => {
+  try {
+    return await response.json();
+  } catch {
+    // A captive portal or an HTML error page is not a repository. Say so
+    // instead of letting a raw SyntaxError escape to the console.
+    throw new GitHubApiError('GitHub answered with something that is not JSON.', response.status, { authenticated });
+  }
+};
+
 const request = async (endpoint, token) => {
   const authenticated = Boolean(token);
+  const url = `${GITHUB_API}${endpoint}`;
   let response;
-  try {
-    response = await fetch(`${GITHUB_API}${endpoint}`, { headers: buildHeaders(token) });
-  } catch (error) {
-    // A blocked host permission surfaces as a rejected fetch, not a status.
-    if (!(await hasApiPermission())) throw new GitHubPermissionError();
-    throw new GitHubApiError('Could not reach api.github.com.', 0, { authenticated });
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await fetchWithTimeout(url, token);
+    } catch (error) {
+      // A blocked host permission surfaces as a rejected fetch, not a status.
+      if (!(await hasApiPermission())) throw new GitHubPermissionError();
+      const timedOut = error?.name === 'AbortError';
+      // One retry: a dropped connection or a slow answer is worth a second
+      // try, a missing host permission or a dead network is not.
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+        continue;
+      }
+      throw new GitHubApiError(
+        timedOut ? 'GitHub did not answer in time.' : 'Could not reach api.github.com.',
+        timedOut ? 408 : 0,
+        { authenticated },
+      );
+    }
+    // A 5xx is not retried: scoring one repository already costs five requests,
+    // and a retry doubles that on every blip for an answer that is unlikely to
+    // differ a moment later.
+    break;
   }
 
-  if (response.ok) return await response.json();
+  if (response.ok) return await readJson(response, authenticated);
 
   if (response.status === 403 || response.status === 429) {
     const retryAfter = parseRetryAfter(response.headers);
@@ -242,29 +289,19 @@ const countOpenIssuesViaSearch = async (owner, repo, token) => {
 };
 
 /**
- * Fallback closed-issue count from the issue list. This path also counts pull
- * requests, so it is only used when the search bucket is unavailable.
+ * The search API is the only endpoint that separates issues from pull
+ * requests. When it is unavailable, both counts come back as null and the issue
+ * signal scores neutral: every other source counts pull requests as issues, so
+ * a repository with a busy pull request queue would read as one with an ignored
+ * issue backlog, and the score would swing by up to 13 points on a rate limit.
+ * A neutral score that says why beats a wrong number.
  */
-const countClosedIssuesViaIssueList = async (owner, repo, token) => {
-  const response = await fetch(`${GITHUB_API}/repos/${owner}/${repo}/issues?state=closed&per_page=1`, {
-    headers: buildHeaders(token),
-  });
-  if (!response.ok) {
-    throw new GitHubApiError(`Issue list request failed (${response.status}).`, response.status, { authenticated: Boolean(token) });
-  }
-  const body = await response.json();
-  if (!Array.isArray(body) || body.length === 0) return 0;
-  const link = response.headers.get('link') || '';
-  const lastMatch = link.match(/[?&]page=(\d+)>;\s*rel="last"/);
-  return lastMatch ? parseInt(lastMatch[1], 10) : body.length;
-};
-
 const countClosedIssues = async (owner, repo, token) => {
   try {
     return await countClosedIssuesViaSearch(owner, repo, token);
   } catch (error) {
-    console.warn('[gh-integrity-guard] Search API unavailable, falling back to the issue list.', error);
-    return await countClosedIssuesViaIssueList(owner, repo, token);
+    console.warn('[gh-integrity-guard] Closed issue count unavailable; scoring issues neutral.', error);
+    return null;
   }
 };
 
@@ -272,7 +309,7 @@ const countOpenIssues = async (owner, repo, token) => {
   try {
     return await countOpenIssuesViaSearch(owner, repo, token);
   } catch (error) {
-    console.warn('[gh-integrity-guard] Search API unavailable, using open_issues_count (includes pull requests).', error);
+    console.warn('[gh-integrity-guard] Open issue count unavailable; scoring issues neutral.', error);
     return null;
   }
 };
@@ -295,7 +332,16 @@ export const fetchRepoMetadata = async (owner, repo) => {
 
   const [repoInfo, recentCommits, closedIssues, recentIssues, openIssuesCount] = await Promise.all([
     request(`/repos/${owner}/${repo}`, token),
-    request(`/repos/${owner}/${repo}/commits?since=${sinceISO}&per_page=100`, token),
+    // 409 is GitHub's answer for a repository with no commits, which is an
+    // empty repository, not a failed check.
+    request(`/repos/${owner}/${repo}/commits?since=${sinceISO}&per_page=100`, token).catch((error) => {
+      if (error instanceof GitHubApiError && error.status === 409) {
+        const empty = [];
+        empty.__empty = true;
+        return empty;
+      }
+      throw error;
+    }),
     countClosedIssues(owner, repo, token),
     request(`/repos/${owner}/${repo}/issues?state=all&sort=updated&per_page=30`, token),
     countOpenIssues(owner, repo, token),
@@ -316,11 +362,17 @@ export const fetchRepoMetadata = async (owner, repo) => {
     stars: repoInfo.stargazers_count ?? 0,
     forks: repoInfo.forks_count ?? 0,
     watchers: repoInfo.subscribers_count ?? repoInfo.watchers_count ?? 0,
-    openIssues: openIssuesCount ?? (repoInfo.open_issues_count ?? 0),
+    openIssues: openIssuesCount,
     closedIssues,
     recentCommitsCount: Array.isArray(recentCommits) ? recentCommits.length : 0,
     avgCommentsPerIssue,
     size: repoInfo.size ?? 0,
+    archived: Boolean(repoInfo.archived),
+    disabled: Boolean(repoInfo.disabled),
+    // Only the two unambiguous signs of an empty repository: GitHub answered
+    // 409 for its commits, or it has no default branch at all. Size, stars and
+    // commit counts can all be zero on a real repository.
+    emptyRepository: repoInfo.default_branch === null || (Array.isArray(recentCommits) && recentCommits.__empty === true),
     daysSinceLastPush: pushedAt ? Math.floor((now - pushedAt.getTime()) / DAY_MS) : Infinity,
     ageDays: createdAt ? Math.floor((now - createdAt.getTime()) / DAY_MS) : 0,
   };
@@ -376,7 +428,19 @@ export const weightsForStars = (stars) => {
   return Object.fromEntries(SIGNAL_KEYS.map((key, i) => [key, rounded[i]]));
 };
 
-const activitySignal = ({ recentCommitsCount, daysSinceLastPush }) => {
+const activitySignal = ({ recentCommitsCount, daysSinceLastPush, archived, disabled }) => {
+  // A finished repository is not an abandoned one. An archived or disabled
+  // repository is not expected to take commits, so its silence is scored
+  // neutral instead of decaying to zero, and the row says which state it is in.
+  if (archived || disabled) {
+    return {
+      value: 0.5,
+      detail: archived ? 'Archived by its owner' : 'Disabled by GitHub',
+      note: archived
+        ? 'A finished repository is not an abandoned one — activity scored neutral'
+        : 'Disabled by GitHub, not by its maintainer — activity scored neutral',
+    };
+  }
   const volume = clamp01(recentCommitsCount / SCORE_MODEL.commitsForFullCredit);
   let recency = 0;
   if (Number.isFinite(daysSinceLastPush)) {
@@ -399,6 +463,14 @@ const activitySignal = ({ recentCommitsCount, daysSinceLastPush }) => {
 };
 
 const issueSignal = ({ openIssues, closedIssues }) => {
+  if (openIssues === null || closedIssues === null) {
+    return {
+      value: 0.5,
+      ratio: null,
+      detail: 'Issue counts unavailable',
+      note: 'GitHub did not report issue counts — scored neutral',
+    };
+  }
   const total = openIssues + closedIssues;
   if (total < SCORE_MODEL.issuesForConfidence) {
     return {
@@ -425,7 +497,7 @@ const forkSignal = ({ stars, forks }) => {
   return {
     value: clamp01(ratio / SCORE_MODEL.forkRatioTarget),
     ratio,
-    detail: `${forks} forks for ${stars} stars (${(ratio * 100).toFixed(1)}%)`,
+    detail: `${forks} fork${forks === 1 ? '' : 's'}, ${(ratio * 100).toFixed(1)}% of stars`,
     note: ratio >= SCORE_MODEL.forkRatioTarget
       ? 'Forks in line with stars'
       : ratio < SCORE_MODEL.redFlagForkRatio && stars >= SCORE_MODEL.redFlagStars
@@ -436,7 +508,7 @@ const forkSignal = ({ stars, forks }) => {
 
 const discussionSignal = ({ avgCommentsPerIssue }) => ({
   value: clamp01(avgCommentsPerIssue / SCORE_MODEL.commentsForFullCredit),
-  detail: `${avgCommentsPerIssue.toFixed(1)} comments per issue`,
+  detail: `${avgCommentsPerIssue.toFixed(1)} comments/issue`,
   note: avgCommentsPerIssue >= SCORE_MODEL.commentsForFullCredit
     ? 'Issues get real discussion'
     : avgCommentsPerIssue > 0
@@ -461,8 +533,11 @@ const sizeBand = (stars) => {
 };
 
 const labelFor = (score, confidence) => {
-  if (score < 40) return { color: 'danger', label: 'Danger' };
+  // Confidence first: a repository with almost no evidence is unknown, not
+  // dangerous. Testing the score first called every brand new repository
+  // Danger, which reads as an accusation the evidence cannot support.
   if (confidence < SCORE_MODEL.lowConfidenceLabelThreshold) return { color: 'warning', label: 'Too new to judge' };
+  if (score < 40) return { color: 'danger', label: 'Danger' };
   if (score <= 70) return { color: 'warning', label: 'Warning' };
   return { color: 'healthy', label: 'Healthy' };
 };
@@ -478,13 +553,16 @@ export const calculateTrustScore = (data = {}) => {
   const input = {
     stars: Math.max(0, Number(data.stars) || 0),
     forks: Math.max(0, Number(data.forks) || 0),
-    openIssues: Math.max(0, Number(data.openIssues) || 0),
-    closedIssues: Math.max(0, Number(data.closedIssues) || 0),
+    openIssues: data.openIssues === null ? null : Math.max(0, Number(data.openIssues) || 0),
+    closedIssues: data.closedIssues === null ? null : Math.max(0, Number(data.closedIssues) || 0),
     recentCommitsCount: Math.max(0, Number(data.recentCommitsCount) || 0),
     avgCommentsPerIssue: Math.max(0, Number(data.avgCommentsPerIssue) || 0),
     size: Math.max(0, Number(data.size) || 0),
     daysSinceLastPush: Number.isFinite(Number(data.daysSinceLastPush)) ? Number(data.daysSinceLastPush) : Infinity,
     ageDays: Math.max(0, Number(data.ageDays) || 0),
+    archived: Boolean(data.archived),
+    disabled: Boolean(data.disabled),
+    emptyRepository: Boolean(data.emptyRepository),
   };
 
   const weights = weightsForStars(input.stars);
@@ -519,23 +597,35 @@ export const calculateTrustScore = (data = {}) => {
   }
 
   const notes = [];
-  const isEmpty = input.size === 0 && input.recentCommitsCount === 0;
+  // Empty means GitHub said so - a 409 on the commits endpoint, or no default
+  // branch - and nothing else. Size is in kilobytes and rounds down, so a real
+  // small repository reports 0; stars, forks and commits can all be zero on a
+  // repository that exists.
+  const isEmpty = input.emptyRepository;
   let score = Math.min(sum, ceiling);
 
   if (isEmpty) {
     score = 0;
-    notes.push('Repository appears to be empty');
+    // The evidence row says the repository is empty, so the notes do not repeat
+    // it, and "no pushes in over a year" is not a fact about an empty
+    // repository, it is the same fact said a second way.
+  } else if (input.daysSinceLastPush > 365 && !input.archived && !input.disabled) {
+    notes.push('No pushes in over a year');
   }
-  if (input.daysSinceLastPush > 365) notes.push('No pushes in over a year');
-  if (sum > ceiling) notes.push(capNote.replace(/^Capped: /, ''));
+  // The cap is explained next to the evidence number, and the red flag has its
+  // own banner, so neither is repeated in the notes.
 
   // The evidence row keeps the visible rows equal to the headline number: when
   // the ceiling binds, the difference is shown as its own line.
+  let evidenceNote = 'No cap applied';
+  if (isEmpty) evidenceNote = 'Empty repository, so nothing counts';
+  else if (sum > ceiling) evidenceNote = capNote;
+
   breakdown.evidence = {
     points: score - sum,
     max: 0,
-    detail: `Evidence from ${input.stars} stars and ${input.ageDays} days of history`,
-    note: sum > ceiling ? capNote : 'No cap applied',
+    detail: `${input.stars} stars, ${input.ageDays} days of history`,
+    note: evidenceNote,
   };
 
   const { color, label } = labelFor(score, confidence);

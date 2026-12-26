@@ -26,7 +26,7 @@ Star farming works. You see a repository with 20,000 stars, you assume it is wor
 GitHub Integrity Guard is a browser extension that scores every repository from 0 to 100 while you browse, so the numbers stop being the whole story.
 
 How it scores
-It is a pure formula, not AI. Four public numbers go in: recent commit activity, how quickly issues get closed, forks earned per star, and whether issues get discussed. A fixed formula turns them into one score. No model reads the code, no server does the thinking, and the same repository always gets the same score. Every number behind it is on the page you are already looking at, so you can check the work yourself.
+It is a pure formula, not AI. Four public numbers go in: recent commit activity, how quickly issues get closed, forks earned per star, and whether issues get discussed. A fixed formula turns them into one score. No model reads the code and no server does the thinking: the same data always produces the same score. Every number behind it is on the page you are already looking at, so you can check the work yourself.
 
 Built to see past the tricks
 Stars alone barely count. Forks only start to matter after 200 stars, because a fork ratio on a two star project is noise. A repository too new to have evidence says "Too new to judge" instead of pretending to know. And a huge repository with almost no forks gets a red flag, because that is the shape star farming leaves behind.

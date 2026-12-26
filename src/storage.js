@@ -30,17 +30,44 @@
  * @returns {Promise<void>}
  */
 export const setWithExpiry = async (key, value, ttlInMinutes = 1440) => {
+  const item = {
+    value: value,
+    expiry: Date.now() + ttlInMinutes * 60000,
+  };
   try {
-    const now = new Date();
-    const item = {
-      value: value,
-      expiry: now.getTime() + ttlInMinutes * 60000,
-    };
     await chrome.storage.local.set({ [key]: item });
   } catch (error) {
-    console.error(`Error saving to storage with key ${key}:`, error);
+    // The one moment the store has to shrink is when it will not take a write.
+    // Pruning here keeps the common path to a single set() instead of reading
+    // the whole store on every score.
+    await pruneExpired();
+    try {
+      await chrome.storage.local.set({ [key]: item });
+    } catch (retryError) {
+      console.error(`Error saving to storage with key ${key}:`, retryError);
+    }
   }
 };
+
+/**
+ * Removes every entry whose time to live has passed.
+ * @returns {Promise<void>}
+ */
+const pruneExpired = async () => {
+  try {
+    const all = await chrome.storage.local.get(null);
+    const now = Date.now();
+    const stale = Object.keys(all).filter((key) => {
+      const item = all[key];
+      return item && typeof item === 'object' && typeof item.expiry === 'number' && now > item.expiry;
+    });
+    if (stale.length > 0) await chrome.storage.local.remove(stale);
+  } catch (error) {
+    console.warn('[gh-integrity-guard] Could not prune expired entries.', error);
+  }
+};
+
+
 
 /**
  * Retrieves a value from chrome.storage.local, checking its TTL.
@@ -75,30 +102,14 @@ export const getWithExpiry = async (key) => {
  * area as the ciphertext it protects; see the note at the top of this file.
  * @returns {Promise<CryptoKey>}
  */
-const getEncryptionKey = async () => {
-  const keyName = '__integrity_guard_enc_key';
-  const result = await chrome.storage.local.get(keyName);
-  let keyString = result[keyName];
-  
-  if (!keyString) {
-    const key = await crypto.subtle.generateKey(
-      { name: "AES-GCM", length: 256 },
-      true,
-      ["encrypt", "decrypt"]
-    );
-    const exported = await crypto.subtle.exportKey("raw", key);
-    const exportedKeyBuffer = new Uint8Array(exported);
-    keyString = btoa(String.fromCharCode(...exportedKeyBuffer));
-    await chrome.storage.local.set({ [keyName]: keyString });
-    return key;
-  }
-  
+const KEY_NAME = '__integrity_guard_enc_key';
+
+const importKeyString = async (keyString) => {
   const binaryDerString = atob(keyString);
   const binaryDer = new Uint8Array(binaryDerString.length);
   for (let i = 0; i < binaryDerString.length; i++) {
     binaryDer[i] = binaryDerString.charCodeAt(i);
   }
-  
   return await crypto.subtle.importKey(
     "raw",
     binaryDer.buffer,
@@ -106,6 +117,42 @@ const getEncryptionKey = async () => {
     true,
     ["encrypt", "decrypt"]
   );
+};
+
+const loadOrCreateKey = async () => {
+  const result = await chrome.storage.local.get(KEY_NAME);
+  const stored = result[KEY_NAME];
+  if (stored) return await importKeyString(stored);
+
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  const exported = await crypto.subtle.exportKey("raw", key);
+  const keyString = btoa(String.fromCharCode(...new Uint8Array(exported)));
+  await chrome.storage.local.set({ [KEY_NAME]: keyString });
+
+  // Another context (the options page, or the content script) may have written
+  // its own key in the meantime. Whichever key is in storage now is the one the
+  // ciphertext will be read with, so use that one instead of the one just made.
+  const confirmed = await chrome.storage.local.get(KEY_NAME);
+  if (confirmed[KEY_NAME] && confirmed[KEY_NAME] !== keyString) {
+    return await importKeyString(confirmed[KEY_NAME]);
+  }
+  return key;
+};
+
+/**
+ * Retrieves or generates the AES-GCM key, once per context. Two encrypt calls
+ * racing here used to generate two keys and overwrite one with the other, which
+ * left the first ciphertext unreadable for good.
+ * @returns {Promise<CryptoKey>}
+ */
+let keyPromise = null;
+
+const getEncryptionKey = async () => {
+  keyPromise ??= loadOrCreateKey().catch((error) => {
+    keyPromise = null;
+    throw error;
+  });
+  return await keyPromise;
 };
 
 /**

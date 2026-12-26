@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const deleteBtn = document.getElementById('delete-btn');
     const tokenLinkBtn = document.getElementById('token-link-btn');
     const statusMessage = document.getElementById('status-message');
+    const tokenState = document.getElementById('token-state');
     const form = document.getElementById('options-form');
 
     if (tokenLinkBtn) tokenLinkBtn.addEventListener('click', openTokenPage);
@@ -42,17 +43,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const updateUIState = async () => {
         try {
             const encryptedPat = await getWithExpiry(PAT_CACHE_KEY);
-            if (encryptedPat) {
-                patInput.value = '************************';
-                patInput.disabled = true;
-                saveBtn.style.display = 'none';
-                deleteBtn.style.display = 'inline-block';
-            } else {
-                patInput.value = '';
-                patInput.disabled = false;
-                saveBtn.style.display = 'inline-block';
-                deleteBtn.style.display = 'none';
-            }
+            // The saved token is never shown back, not even as a row of
+            // asterisks in a disabled field: that says nothing and reads like a
+            // value nobody can check. The field stays usable, so pasting a new
+            // token replaces the old one without deleting it first.
+            patInput.value = '';
+            patInput.disabled = false;
+            saveBtn.style.display = 'inline-block';
+            deleteBtn.style.display = encryptedPat ? 'inline-block' : 'none';
+            tokenState.hidden = !encryptedPat;
+            tokenState.textContent = encryptedPat ? 'A token is saved on this device. Paste a new one to replace it.' : '';
+            patInput.placeholder = encryptedPat
+                ? 'Paste a new token to replace the saved one'
+                : 'Paste your token here (optional)';
         } catch (error) {
             console.error('Error fetching token state:', error);
         }

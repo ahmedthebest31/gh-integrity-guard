@@ -13,7 +13,7 @@ GitHub Integrity Guard is a browser extension that scores every repository from 
 
 ## How it scores
 
-It is a pure formula, not AI. Four public numbers go in: recent commit activity, how quickly issues get closed, forks earned per star, and whether issues get discussed. Each one is scored from 0 to 1, weighted, and summed to 100. The weights move with the size of the repository, so a project is never pushed over a cliff because it gained one star. No model reads the code, no server does the thinking, and the same repository always gets the same score. Every number behind it is on the page you are already looking at, so you can check the work yourself.
+It is a pure formula, not AI. Four public numbers go in: recent commit activity, how quickly issues get closed, forks earned per star, and whether issues get discussed. Each one is scored from 0 to 1, weighted, and summed to 100. The weights move with the size of the repository, so a project is never pushed over a cliff because it gained one star. No model reads the code and no server does the thinking: the same data always produces the same score, and the same repository can move as its numbers do. Every number behind it is on the page you are already looking at, so you can check the work yourself.
 
 Stars alone barely count. Forks only start to matter after 200 stars, because a fork ratio on a two star project is noise. A repository too new to have evidence says "Too new to judge" instead of pretending to know, and a huge repository with almost no forks gets a red flag, because that is the shape star farming leaves behind.
 
@@ -46,14 +46,14 @@ The model lives in `src/github-service.js`: `calculateTrustScore()` computes the
 
 | Signal | Value |
 | --- | --- |
-| Activity | `0.6 × min(1, commits90 / 30) + 0.4 × recency`, where recency is 1 up to 30 days after the last push, 0 at a year, and falls linearly between the two |
-| Issues | `min(1, (closed / (open + closed)) / 0.7)`, or 0.5 when the repository has fewer than 5 issues in total |
+| Activity | `0.6 × min(1, commits90 / 30) + 0.4 × recency`, where recency is 1 up to 30 days after the last push, 0 at a year, and falls linearly between the two. An archived or disabled repository scores a neutral 0.5 instead: finished is not abandoned |
+| Issues | `min(1, (closed / (open + closed)) / 0.7)`, or 0.5 when the repository has fewer than 5 issues in total, or when GitHub did not report the counts |
 | Forks | `min(1, (forks / stars) / 0.10)`, or 0 when it has no stars |
 | Discussion | `min(1, averageCommentsPerIssue / 3)` across the 30 most recently updated issues, pull requests excluded |
 
 2. Each signal becomes points: `points = round(signal × weight)`.
 3. The weights come from the anchors above, interpolated on `log10(stars)`. With `t = (log10(stars) − log10(lower)) / (log10(upper) − log10(lower))`, each weight is `lower + (upper − lower) × t`. The four are then rounded to whole points by largest remainder so they always total exactly 100, and above 5,000 stars they stop moving.
-4. `score = min(Σ points, ceiling)`, where `ceiling = round(40 + 60 × confidence)` and `confidence = 0.5 × min(1, stars / 200) + 0.5 × min(1, ageDays / 180)`. A red flag lowers the ceiling to 70, and a repository with no commits in 90 days and a size of 0 scores 0.
+4. `score = min(Σ points, ceiling)`, where `ceiling = round(40 + 60 × confidence)` and `confidence = 0.5 × min(1, stars / 200) + 0.5 × min(1, ageDays / 180)`. A red flag lowers the ceiling to 70, and a repository GitHub reports as empty, through a 409 on its commits or no default branch, scores 0. A size of 0 KB is not that: GitHub rounds size down, and plenty of real repositories report it.
 5. When the ceiling binds, the card shows the difference as an evidence row, so the visible rows still add up to the number at the top.
 
 Worked example, measured on 26 December 2026 for `nvaccess/nvda`, the screen reader the developer uses. At 2,719 stars the weights are interpolated between the 200 and 5,000 anchors: `t = (3.434 − 2.301) / (3.699 − 2.301) = 0.81`, so activity `40 + (30 − 40) × 0.81 = 31.9`, issues `30`, forks `20 + (30 − 20) × 0.81 = 28.1` and discussion `10`. Largest remainder rounds those to 32 / 30 / 28 / 10, which still totals 100. Then the signals: 100 or more commits in 90 days and a push today is full activity, so 32 points. 12,738 closed against 2,215 open issues is 85%, past the 70% target, so 30. 901 forks for 2,719 stars is 33%, past the 10% target, so 28. The recent issues average 5.4 comments, past 3, so 10. That is 32 + 30 + 28 + 10 = 100, confidence is 1, so nothing is capped and the card reads 100/100, Healthy.
@@ -62,7 +62,7 @@ A repository that fills every row but carries little evidence shows the cap inst
 
 ### Too new to judge
 
-A brand new repository with three commits is not a healthy project, it is an unknown one. So the score is capped by how much evidence exists: the ceiling is 40 out of 100 at zero confidence and rises continuously to 100 as stars and age arrive. Below 35% confidence the card says "Too new to judge" instead of "Warning", because the number is mostly the absence of evidence. This is what stops a dead repository with no stars from being called excellent.
+A brand new repository with three commits is not a healthy project, it is an unknown one. So the score is capped by how much evidence exists: the ceiling is 40 out of 100 at zero confidence and rises continuously to 100 as stars and age arrive. Below 35% confidence the card says "Too new to judge" instead of Warning or Danger, because the number is mostly the absence of evidence. This is what stops a dead repository with no stars from being called excellent.
 
 ### Red flag
 
@@ -75,6 +75,8 @@ On a repository with 10,000 stars or more, a fork ratio under 2% is far outside 
 | 0 to 39 | Danger |
 | 40 to 70 | Warning |
 | 71 to 100 | Healthy |
+
+Below 35% confidence the label is "Too new to judge" whatever the score says, so a brand new repository never reads Danger. Confidence is checked first, then the score.
 
 Successful checks are cached locally for 24 hours, so revisiting a repository does not spend your API quota twice.
 
