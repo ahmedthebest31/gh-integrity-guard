@@ -484,7 +484,7 @@ const forkSignal = ({ stars, forks }) => {
   return {
     value: clamp01(ratio / SCORE_MODEL.forkRatioTarget),
     ratio,
-    detail: `${forks} forks for ${stars} stars (${(ratio * 100).toFixed(1)}%)`,
+    detail: `${forks} fork${forks === 1 ? '' : 's'} for ${stars} star${stars === 1 ? '' : 's'} (${(ratio * 100).toFixed(1)}%)`,
     note: ratio >= SCORE_MODEL.forkRatioTarget
       ? 'Forks in line with stars'
       : ratio < SCORE_MODEL.redFlagForkRatio && stars >= SCORE_MODEL.redFlagStars
