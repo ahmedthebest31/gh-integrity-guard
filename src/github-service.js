@@ -522,7 +522,15 @@ export const calculateTrustScore = (data = {}) => {
   }
 
   const notes = [];
-  const isEmpty = input.size === 0 && input.recentCommitsCount === 0;
+  // GitHub reports repository size in kilobytes and rounds down, so a small
+  // but perfectly real repository often reports 0. Call a repository empty
+  // only when every count is zero as well.
+  const isEmpty = input.size === 0
+    && input.recentCommitsCount === 0
+    && input.stars === 0
+    && input.forks === 0
+    && input.openIssues === 0
+    && input.closedIssues === 0;
   let score = Math.min(sum, ceiling);
 
   if (isEmpty) {

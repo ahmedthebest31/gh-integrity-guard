@@ -70,6 +70,21 @@ test('a dead but established repository lands in Danger', () => {
   assert.ok(abandoned.notes.some((note) => /empty|no pushes/i.test(note)));
 });
 
+test('a repository that reports 0 KB is not treated as empty', () => {
+  const result = score({
+    size: 0, stars: 300, forks: 30, recentCommitsCount: 20,
+    daysSinceLastPush: 2, ageDays: 400, openIssues: 2, closedIssues: 18, avgCommentsPerIssue: 2,
+  });
+  assert.ok(result.score > 0, `0 KB repository scored ${result.score}`);
+  assert.ok(!result.notes.some((note) => /empty/i.test(note)));
+});
+
+test('a repository with nothing in it still scores zero and says so', () => {
+  const result = score({ size: 0 });
+  assert.equal(result.score, 0);
+  assert.ok(result.notes.some((note) => /empty/i.test(note)));
+});
+
 test('an established, maintained repository can reach Healthy', () => {
   const result = score({
     stars: 12000, forks: 1800, size: 900, recentCommitsCount: 40,
