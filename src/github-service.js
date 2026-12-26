@@ -1,21 +1,129 @@
 /**
- * @fileoverview GitHub API service module.
- * Handles all authenticated/unauthenticated requests to the GitHub REST API.
- * Exports fetchRepoMetadata() and calculateTrustScore() for use by the content script.
+ * @fileoverview GitHub API service and the trust score.
  *
- * Scoring uses a Tiered System based on star count:
- *   Tier 1 (Incubator):    < 200 stars   — highly trusted baseline (90+)
- *   Tier 2 (Growth):       200 – 5,000   — pulse-focused, relaxed ratios
- *   Tier 3 (Established):  5,000 – 10,000 — moderate auditing
- *   Tier 4 (High-Traffic): > 10,000      — full strict audit
+ * Everything the extension decides is in this file, so the whole model can be
+ * read and audited in one place. It is a fixed formula over public repository
+ * data: the same repository always produces the same score.
+ *
+ * The model in one paragraph: four signals (commit activity, issue handling,
+ * fork ratio, discussion depth) are each scored from 0 to 1, weighted, and
+ * summed. The weights move continuously with repository size, so no repository
+ * is ever pushed through a cliff because it gained one star. A repository that
+ * is too new or too unstarred to carry evidence cannot reach the Healthy band
+ * at all; it is capped and labelled "Too new to judge". The score is the sum of
+ * the rows shown in the card, including the evidence cap when it applies.
+ *
+ * Every threshold is a judgement call. They live in SCORE_MODEL with the
+ * reasoning next to them, and the README repeats the same table.
  */
 
 import { getWithExpiry, decryptData } from './storage.js';
 
 const GITHUB_API = 'https://api.github.com';
+const API_ORIGIN = 'https://api.github.com/*';
 const PAT_CACHE_KEY = 'gh_integrity_pat';
 
-class GitHubApiError extends Error {
+// ─── The model ───────────────────────────────────────────────────────────────
+
+export const SCORE_MODEL = {
+  /**
+   * Commits in the last 90 days that earn full activity credit: one commit
+   * every three days. Daily commits are not a health signal (large, mature
+   * projects rarely keep that pace), and a single commit is not maintenance.
+   */
+  commitsForFullCredit: 30,
+
+  /**
+   * A push within the last 30 days counts as fully recent, and recency fades
+   * linearly to zero at a year. This is what separates "quiet but alive" from
+   * "abandoned": a stable library with no commits for three months but a push
+   * last month is not the same thing as a repository untouched for two years.
+   */
+  recentPushDays: 30,
+  stalePushDays: 365,
+
+  /**
+   * Fork-to-star ratio that earns full fork credit: 10%. Popular projects
+   * normally sit between 10% and 25% (React ~20%, VS Code ~18%, the Linux
+   * kernel ~29%), so 10% is the bottom of the normal band: a project reaches
+   * full credit for ordinary adoption without needing a fork-heavy culture.
+   */
+  forkRatioTarget: 0.1,
+
+  /**
+   * A fork ratio under 2% on a repository with 10,000+ stars is far outside
+   * that band and is the shape star farming leaves behind. It raises a red
+   * flag; the score falls on its own, because the fork row is worth 30 points
+   * at that size.
+   */
+  redFlagForkRatio: 0.02,
+  redFlagStars: 10000,
+
+  /**
+   * Under five issues the open/closed ratio is noise (one closed issue out of
+   * one is not a 100% resolution rate), so issue handling is scored neutral
+   * until there is something to average.
+   */
+  issuesForConfidence: 5,
+
+  /**
+   * Closed share of all issues that earns full issue credit: 70%. Maintainers
+   * who close most of what is opened are keeping up; below that, the backlog is
+   * growing faster than it is being worked.
+   */
+  issueResolutionTarget: 0.7,
+
+  /**
+   * Average comments per recent issue that earns full discussion credit: 3.
+   * A repository where issues get three replies on average has people using
+   * it; one where issues get none is a code drop.
+   */
+  commentsForFullCredit: 3,
+
+  /**
+   * Evidence. A score is only worth reading when there is enough of it: stars
+   * say other people looked, and age says the project survived. Both must be
+   * present for a repository to be called Healthy, which is why 200 stars and
+   * six months are the two halves of full confidence.
+   */
+  starsForFullConfidence: 200,
+  ageDaysForFullConfidence: 180,
+
+  /**
+   * The ceiling at zero confidence. A brand-new, unstarred repository can only
+   * reach 40/100 until it has evidence, which keeps "small and unknown" out of
+   * the Healthy band instead of rewarding it with 92. The ceiling rises
+   * continuously to 100 as confidence arrives, so nothing steps at a boundary.
+   */
+  lowConfidenceCeiling: 40,
+
+  /**
+   * Below this confidence the card says "Too new to judge" rather than
+   * "Warning", because the number is mostly the absence of evidence.
+   */
+  lowConfidenceLabelThreshold: 0.35,
+};
+
+/**
+ * Signal weights, in points out of 100, at four sizes. Between the anchors the
+ * weights are interpolated in log10(stars), which is why 199 stars and 200
+ * stars score almost the same instead of 92 and 35.
+ *
+ * Fork ratio is worth nothing below 200 stars: with a handful of stars the
+ * ratio is noise, and "nobody forked my two-star project" is not a defect.
+ */
+const WEIGHT_ANCHORS = [
+  { stars: 1, activity: 55, issues: 25, discussion: 20, forks: 0 },
+  { stars: 200, activity: 40, issues: 30, discussion: 10, forks: 20 },
+  { stars: 5000, activity: 30, issues: 30, discussion: 10, forks: 30 },
+  { stars: 10000, activity: 30, issues: 30, discussion: 10, forks: 30 },
+];
+
+const SIGNAL_KEYS = ['activity', 'issues', 'forks', 'discussion'];
+
+// ─── Errors ──────────────────────────────────────────────────────────────────
+
+export class GitHubApiError extends Error {
   constructor(message, status, { retryAfter = null, authenticated = false } = {}) {
     super(message);
     this.name = 'GitHubApiError';
@@ -25,22 +133,68 @@ class GitHubApiError extends Error {
   }
 }
 
+/**
+ * Thrown when the browser has not granted access to api.github.com, which
+ * Firefox users can revoke from the extension's site access settings.
+ */
+export class GitHubPermissionError extends Error {
+  constructor() {
+    super('The extension is not allowed to contact api.github.com.');
+    this.name = 'GitHubPermissionError';
+    this.status = 0;
+  }
+}
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+
 const getAuthToken = async () => {
   try {
     const encryptedPat = await getWithExpiry(PAT_CACHE_KEY);
     if (!encryptedPat) return null;
     return await decryptData(encryptedPat);
   } catch (error) {
-    console.warn('[gh-integrity-guard] Could not retrieve PAT, falling back to unauthenticated requests.', error);
+    console.warn('[gh-integrity-guard] Could not retrieve the saved token, using the anonymous limit.', error);
     return null;
   }
 };
 
 const buildHeaders = (token) => {
-  const headers = { 'Accept': 'application/vnd.github.v3+json' };
-  if (token) headers['Authorization'] = `token ${token}`;
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (token) headers.Authorization = `token ${token}`;
   return headers;
 };
+
+// ─── Permission helpers ──────────────────────────────────────────────────────
+
+/**
+ * Whether this browser has granted the optional api.github.com origin. Chrome
+ * grants it at install and always answers true; Firefox users can revoke it,
+ * and then the card offers a button instead of a generic failure.
+ * @returns {Promise<boolean>}
+ */
+export const hasApiPermission = async () => {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.permissions?.contains) return true;
+    return await chrome.permissions.contains({ origins: [API_ORIGIN] });
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * Asks for the api.github.com origin. Must be called from a user gesture.
+ * @returns {Promise<boolean>}
+ */
+export const requestApiPermission = async () => {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.permissions?.request) return false;
+    return await chrome.permissions.request({ origins: [API_ORIGIN] });
+  } catch {
+    return false;
+  }
+};
+
+// ─── Requests ────────────────────────────────────────────────────────────────
 
 const parseRetryAfter = (headers) => {
   const resetTimestamp = headers.get('x-ratelimit-reset');
@@ -52,9 +206,15 @@ const parseRetryAfter = (headers) => {
 };
 
 const request = async (endpoint, token) => {
-  const url = `${GITHUB_API}${endpoint}`;
-  const response = await fetch(url, { headers: buildHeaders(token) });
   const authenticated = Boolean(token);
+  let response;
+  try {
+    response = await fetch(`${GITHUB_API}${endpoint}`, { headers: buildHeaders(token) });
+  } catch (error) {
+    // A blocked host permission surfaces as a rejected fetch, not a status.
+    if (!(await hasApiPermission())) throw new GitHubPermissionError();
+    throw new GitHubApiError('Could not reach api.github.com.', 0, { authenticated });
+  }
 
   if (response.ok) return await response.json();
 
@@ -63,40 +223,31 @@ const request = async (endpoint, token) => {
     const retryMsg = retryAfter !== null ? ` Resets in ${retryAfter}s.` : '';
     throw new GitHubApiError(`Rate limit exceeded.${retryMsg}`, response.status, { retryAfter, authenticated });
   }
-  if (response.status === 401) throw new GitHubApiError('Unauthorized — your Personal Access Token may be invalid or expired.', 401, { authenticated });
+  if (response.status === 401) throw new GitHubApiError('Unauthorized — the saved token may be invalid or expired.', 401, { authenticated });
   if (response.status === 404) throw new GitHubApiError('Repository not found — it may be private or deleted.', 404, { authenticated });
   throw new GitHubApiError(`Unexpected API response (${response.status}).`, response.status, { authenticated });
 };
 
-// ─── Closed-issue count ───────────────────────────────────────────────────────
+// ─── Issue counts ────────────────────────────────────────────────────────────
 
-/**
- * Counts closed issues via the Search API (excludes pull requests).
- * @returns {Promise<number>}
- */
 const countClosedIssuesViaSearch = async (owner, repo, token) => {
   const result = await request(`/search/issues?q=repo:${owner}/${repo}+type:issue+state:closed&per_page=1`, token);
   return result.total_count ?? 0;
 };
 
-/**
- * Counts open issues via the Search API (excludes pull requests).
- * @returns {Promise<number>}
- */
 const countOpenIssuesViaSearch = async (owner, repo, token) => {
   const result = await request(`/search/issues?q=repo:${owner}/${repo}+type:issue+state:open&per_page=1`, token);
   return result.total_count ?? 0;
 };
 
 /**
- * Fallback count for closed issues via issue-list pagination.
- * Uses the `Link` header `rel="last"` page number with per_page=1.
- * Note: this path also counts pull requests; it is a degraded fallback only.
- * @returns {Promise<number>}
+ * Fallback closed-issue count from the issue list. This path also counts pull
+ * requests, so it is only used when the search bucket is unavailable.
  */
 const countClosedIssuesViaIssueList = async (owner, repo, token) => {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/issues?state=closed&per_page=1`;
-  const response = await fetch(url, { headers: buildHeaders(token) });
+  const response = await fetch(`${GITHUB_API}/repos/${owner}/${repo}/issues?state=closed&per_page=1`, {
+    headers: buildHeaders(token),
+  });
   if (!response.ok) {
     throw new GitHubApiError(`Issue list request failed (${response.status}).`, response.status, { authenticated: Boolean(token) });
   }
@@ -107,42 +258,39 @@ const countClosedIssuesViaIssueList = async (owner, repo, token) => {
   return lastMatch ? parseInt(lastMatch[1], 10) : body.length;
 };
 
-/**
- * Counts closed issues, preferring the Search API and falling back to
- * issue-list pagination. The Search API has its own rate-limit bucket, so a
- * search quota hit must not kill the whole audit.
- * @returns {Promise<number>}
- */
 const countClosedIssues = async (owner, repo, token) => {
   try {
     return await countClosedIssuesViaSearch(owner, repo, token);
-  } catch (searchError) {
-    console.warn('[gh-integrity-guard] Search API unavailable, falling back to issue-list pagination.', searchError);
+  } catch (error) {
+    console.warn('[gh-integrity-guard] Search API unavailable, falling back to the issue list.', error);
     return await countClosedIssuesViaIssueList(owner, repo, token);
   }
 };
 
-/**
- * Counts open issues via the Search API (excludes pull requests).
- * Returns null on failure so callers can fall back to open_issues_count.
- * @returns {Promise<number|null>}
- */
 const countOpenIssues = async (owner, repo, token) => {
   try {
     return await countOpenIssuesViaSearch(owner, repo, token);
-  } catch (searchError) {
-    console.warn('[gh-integrity-guard] Search API unavailable, using open_issues_count (includes pull requests).', searchError);
+  } catch (error) {
+    console.warn('[gh-integrity-guard] Search API unavailable, using open_issues_count (includes pull requests).', error);
     return null;
   }
 };
 
 // ─── Public API ──────────────────────────────────────────────────────────────
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Reads the public metadata the score is built from.
+ * @param {string} owner
+ * @param {string} repo
+ * @returns {Promise<Object>} the scoring input
+ */
 export const fetchRepoMetadata = async (owner, repo) => {
+  if (!(await hasApiPermission())) throw new GitHubPermissionError();
+
   const token = await getAuthToken();
-  const ninetyDaysAgo = new Date();
-  ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-  const sinceISO = ninetyDaysAgo.toISOString();
+  const sinceISO = new Date(Date.now() - 90 * DAY_MS).toISOString();
 
   const [repoInfo, recentCommits, closedIssues, recentIssues, openIssuesCount] = await Promise.all([
     request(`/repos/${owner}/${repo}`, token),
@@ -152,17 +300,18 @@ export const fetchRepoMetadata = async (owner, repo) => {
     countOpenIssues(owner, repo, token),
   ]);
 
-  const issueList = Array.isArray(recentIssues) ? recentIssues : [];
+  // Pull requests share the issues endpoint; they are not issues.
+  const issueList = (Array.isArray(recentIssues) ? recentIssues : []).filter((item) => !item.pull_request);
   const totalComments = issueList.reduce((sum, issue) => sum + (issue.comments ?? 0), 0);
   const avgCommentsPerIssue = issueList.length > 0 ? totalComments / issueList.length : 0;
 
   const pushedAt = repoInfo.pushed_at ? new Date(repoInfo.pushed_at) : null;
-  const daysSinceLastPush = pushedAt
-    ? Math.floor((Date.now() - pushedAt.getTime()) / (1000 * 60 * 60 * 24))
-    : Infinity;
+  const createdAt = repoInfo.created_at ? new Date(repoInfo.created_at) : null;
+  const now = Date.now();
 
   return {
-    owner, repo,
+    owner,
+    repo,
     stars: repoInfo.stargazers_count ?? 0,
     forks: repoInfo.forks_count ?? 0,
     watchers: repoInfo.subscribers_count ?? repoInfo.watchers_count ?? 0,
@@ -171,210 +320,234 @@ export const fetchRepoMetadata = async (owner, repo) => {
     recentCommitsCount: Array.isArray(recentCommits) ? recentCommits.length : 0,
     avgCommentsPerIssue,
     size: repoInfo.size ?? 0,
-    daysSinceLastPush,
+    daysSinceLastPush: pushedAt ? Math.floor((now - pushedAt.getTime()) / DAY_MS) : Infinity,
+    ageDays: createdAt ? Math.floor((now - createdAt.getTime()) / DAY_MS) : 0,
   };
 };
 
-// ─── Tier Definitions ────────────────────────────────────────────────────────
+// ─── Scoring ─────────────────────────────────────────────────────────────────
 
-const determineTier = (stars) => {
-  if (stars < 200) return { tier: 1, name: 'Incubator', description: 'Small / new project — highly trusted by default' };
-  if (stars < 5000) return { tier: 2, name: 'Growth', description: 'Growing project — pulse metrics focused' };
-  if (stars < 10000) return { tier: 3, name: 'Established', description: 'Established project — moderate auditing' };
-  return { tier: 4, name: 'High-Traffic', description: 'Popular project — full strict audit' };
+const clamp01 = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
 };
 
-// ─── Tier 1 (Incubator): < 200 stars ────────────────────────────────────────
-const scoreTier1 = (data) => {
-  const { recentCommitsCount, size, daysSinceLastPush, avgCommentsPerIssue = 0 } = data;
-  let score = 92;
-  const notes = [];
-
-  const isEmpty = size === 0 && recentCommitsCount === 0;
-  if (isEmpty) { score = 30; notes.push('Repository appears empty (no files or commits)'); }
-
-  const isDormant = daysSinceLastPush > 365;
-  if (isDormant && !isEmpty) { score = Math.max(70, score - 25); notes.push('No activity for over a year'); }
-
-  if (recentCommitsCount > 0 && !isEmpty) {
-    score = Math.min(100, score + Math.min(8, Math.round(recentCommitsCount / 3)));
-    notes.push('Active recent development');
+/** Rounds fractional weights so they always total exactly `total`. */
+const largestRemainder = (values, total) => {
+  const sum = values.reduce((a, b) => a + b, 0) || 1;
+  const scaled = values.map((v) => (v * total) / sum);
+  const out = scaled.map(Math.floor);
+  let left = total - out.reduce((a, b) => a + b, 0);
+  const byFraction = scaled
+    .map((v, i) => ({ i, fraction: v - Math.floor(v) }))
+    .sort((a, b) => b.fraction - a.fraction);
+  for (let k = 0; k < byFraction.length && left > 0; k += 1) {
+    out[byFraction[k].i] += 1;
+    left -= 1;
   }
-  if (notes.length === 0) notes.push('Small project — trusted by default');
-
-  return {
-    score: Math.max(0, Math.min(100, score)),
-    breakdown: {
-      forks:      { points: '-', max: '-', ratio: '-', note: 'Not audited at Incubator tier' },
-      commits:    { points: recentCommitsCount > 0 ? '✓' : '✗', max: '-', count: recentCommitsCount, note: recentCommitsCount > 0 ? 'Has recent commits' : 'No recent commits' },
-      issues:     { points: '-', max: '-', closedRatio: '-', note: 'Not audited at Incubator tier' },
-      discussion: { points: '-', max: '-', avg: avgCommentsPerIssue, note: 'Not audited at Incubator tier' },
-    },
-    notes,
-  };
+  return out;
 };
-
-// ─── Tier 2 (Growth): 200 – 5,000 stars ─────────────────────────────────────
-const scoreTier2 = (data) => {
-  const { stars, forks, recentCommitsCount, openIssues, closedIssues, avgCommentsPerIssue = 0 } = data;
-  const W = { pulse: 40, issues: 30, forks: 20, disc: 10 };
-
-  // Pulse (commits — primary)
-  let pulse = { pts: 0, note: '' };
-  if (recentCommitsCount >= 20) pulse = { pts: W.pulse, note: 'Strong recent activity' };
-  else if (recentCommitsCount === 0) pulse = { pts: 0, note: 'No commits in 90 days' };
-  else pulse = { pts: Math.round((recentCommitsCount / 20) * W.pulse), note: 'Moderate activity' };
-
-  // Issues
-  const total = openIssues + closedIssues;
-  let iss = { pts: 0, note: '', cr: 0 };
-  if (total === 0) iss = { pts: Math.round(W.issues * 0.5), note: 'No issues — neutral', cr: 0 };
-  else { iss.cr = closedIssues / total; iss.pts = iss.cr >= 0.60 ? W.issues : Math.round((iss.cr / 0.60) * W.issues); iss.note = iss.cr >= 0.60 ? 'Good resolution' : 'Below-average resolution'; }
-
-  // Forks (relaxed)
-  let fk = { pts: 0, note: '', r: 0 };
-  if (stars === 0) fk = { pts: 0, note: 'No stars', r: 0 };
-  else { fk.r = forks / stars; if (fk.r >= 0.10) fk = { ...fk, pts: W.forks, note: 'Healthy fork engagement' }; else if (fk.r < 0.02) fk = { ...fk, pts: Math.round((fk.r / 0.02) * W.forks * 0.5), note: 'Low fork ratio — monitor' }; else { const n = (fk.r - 0.02) / 0.08; fk = { ...fk, pts: Math.round(W.forks * 0.5 * (1 + n)), note: 'Moderate fork engagement' }; } }
-
-  // Discussion
-  let disc = { pts: 0, note: '' };
-  if (avgCommentsPerIssue >= 3) disc = { pts: W.disc, note: 'Active discussion' };
-  else if (avgCommentsPerIssue === 0) disc = { pts: 0, note: 'No discussion' };
-  else disc = { pts: Math.round((avgCommentsPerIssue / 3) * W.disc), note: 'Some engagement' };
-
-  return {
-    score: Math.max(0, Math.min(100, pulse.pts + iss.pts + fk.pts + disc.pts)),
-    breakdown: {
-      forks:      { points: fk.pts, max: W.forks, ratio: fk.r, note: fk.note },
-      commits:    { points: pulse.pts, max: W.pulse, count: recentCommitsCount, note: pulse.note },
-      issues:     { points: iss.pts, max: W.issues, closedRatio: iss.cr, note: iss.note },
-      discussion: { points: disc.pts, max: W.disc, avg: avgCommentsPerIssue, note: disc.note },
-    },
-    notes: [],
-  };
-};
-
-// ─── Tier 3 (Established): 5,000 – 10,000 stars ─────────────────────────────
-const scoreTier3 = (data) => {
-  const { stars, forks, recentCommitsCount, openIssues, closedIssues, avgCommentsPerIssue = 0 } = data;
-  const W = { forks: 30, commits: 30, issues: 30, disc: 10 };
-
-  // Forks (moderate)
-  let fk = { pts: 0, note: '', r: 0 };
-  if (stars === 0) fk.note = 'No stars';
-  else { fk.r = forks / stars; if (fk.r >= 0.15) fk = { ...fk, pts: W.forks, note: 'Healthy fork engagement' }; else if (fk.r < 0.04) fk = { ...fk, pts: Math.max(0, Math.round((fk.r / 0.04) * W.forks - 10)), note: 'Low fork ratio — possible inflated stars' }; else { const n = (fk.r - 0.04) / 0.11; fk = { ...fk, pts: Math.round((W.forks - 10) + n * 10), note: 'Moderate fork engagement' }; } }
-
-  // Commits
-  let cm = { pts: 0, note: '' };
-  if (recentCommitsCount >= 30) cm = { pts: W.commits, note: 'Active development' };
-  else if (recentCommitsCount === 0) cm = { pts: 0, note: 'No commits in 90 days — possibly abandoned' };
-  else cm = { pts: Math.round((recentCommitsCount / 30) * W.commits), note: 'Low to moderate activity' };
-
-  // Issues
-  const total = openIssues + closedIssues;
-  let iss = { pts: 0, note: '', cr: 0 };
-  if (total === 0) iss = { pts: 15, note: 'No issues — neutral', cr: 0 };
-  else { iss.cr = closedIssues / total; iss.pts = iss.cr >= 0.65 ? W.issues : Math.round((iss.cr / 0.65) * W.issues); iss.note = iss.cr >= 0.65 ? 'Strong issue resolution' : 'Below-average resolution'; }
-
-  // Discussion
-  let disc = { pts: 0, note: '' };
-  if (avgCommentsPerIssue >= 3) disc = { pts: W.disc, note: 'Active discussion' };
-  else if (avgCommentsPerIssue === 0) disc = { pts: 0, note: 'No discussion' };
-  else disc = { pts: Math.round((avgCommentsPerIssue / 3) * W.disc), note: 'Some engagement' };
-
-  return {
-    score: Math.max(0, Math.min(100, fk.pts + cm.pts + iss.pts + disc.pts)),
-    breakdown: {
-      forks:      { points: fk.pts, max: W.forks, ratio: fk.r, note: fk.note },
-      commits:    { points: cm.pts, max: W.commits, count: recentCommitsCount, note: cm.note },
-      issues:     { points: iss.pts, max: W.issues, closedRatio: iss.cr, note: iss.note },
-      discussion: { points: disc.pts, max: W.disc, avg: avgCommentsPerIssue, note: disc.note },
-    },
-    notes: [],
-  };
-};
-
-// ─── Tier 4 (High-Traffic): > 10,000 stars ──────────────────────────────────
-const scoreTier4 = (data) => {
-  const { stars, forks, recentCommitsCount, openIssues, closedIssues, avgCommentsPerIssue = 0 } = data;
-  const W = { forks: 40, commits: 30, issues: 30, disc: 10 };
-  const RF_CEIL = 0.03, RF_MAX = 30;
-
-  // Forks (strict)
-  let fk = { pts: 0, note: '', r: 0 };
-  if (stars === 0) fk.note = 'No stars';
-  else {
-    fk.r = forks / stars;
-    if (fk.r >= 0.20) fk = { ...fk, pts: W.forks, note: 'Healthy organic fork engagement' };
-    else if (fk.r < 0.05) fk = { ...fk, pts: Math.max(0, Math.round((fk.r / 0.05) * W.forks - 20)), note: 'Very low fork ratio — possible fake stars' };
-    else { const n = (fk.r - 0.05) / 0.15; fk = { ...fk, pts: Math.round((W.forks - 20) + n * 20), note: 'Moderate fork engagement' }; }
-  }
-
-  // Commits
-  let cm = { pts: 0, note: '' };
-  if (recentCommitsCount >= 30) cm = { pts: W.commits, note: 'Active development' };
-  else if (recentCommitsCount === 0) cm = { pts: 0, note: 'No commits in 90 days — possibly abandoned' };
-  else cm = { pts: Math.round((recentCommitsCount / 30) * W.commits), note: 'Low to moderate commit activity' };
-
-  // Issues
-  const total = openIssues + closedIssues;
-  let iss = { pts: 0, note: '', cr: 0 };
-  if (total === 0) iss = { pts: 15, note: 'No issues — neutral', cr: 0 };
-  else { iss.cr = closedIssues / total; iss.pts = iss.cr >= 0.70 ? W.issues : Math.round((iss.cr / 0.70) * W.issues); iss.note = iss.cr >= 0.70 ? 'Strong issue resolution' : 'Below-average resolution'; }
-
-  // Discussion
-  let disc = { pts: 0, note: '' };
-  if (avgCommentsPerIssue >= 3) disc = { pts: W.disc, note: 'Active community discussion' };
-  else if (avgCommentsPerIssue === 0) disc = { pts: 0, note: 'No discussion detected' };
-  else disc = { pts: Math.round((avgCommentsPerIssue / 3) * W.disc), note: 'Some community engagement' };
-
-  let totalScore = fk.pts + cm.pts + iss.pts + disc.pts;
-  let redFlag = false;
-  if (stars > 0 && fk.r < RF_CEIL) { redFlag = true; totalScore = Math.min(totalScore, RF_MAX); }
-  totalScore = Math.max(0, Math.min(100, totalScore));
-
-  return {
-    score: totalScore, redFlag,
-    breakdown: {
-      forks:      { points: fk.pts, max: W.forks, ratio: fk.r, note: fk.note },
-      commits:    { points: cm.pts, max: W.commits, count: recentCommitsCount, note: cm.note },
-      issues:     { points: iss.pts, max: W.issues, closedRatio: iss.cr, note: iss.note },
-      discussion: { points: disc.pts, max: W.disc, avg: avgCommentsPerIssue, note: disc.note },
-    },
-    notes: [],
-  };
-};
-
-// ─── Score Color Mapping ─────────────────────────────────────────────────────
-
-const mapScoreToColor = (score) => {
-  if (score < 40)  return { color: 'danger',  label: 'Danger'  };
-  if (score <= 70) return { color: 'warning', label: 'Warning' };
-  return             { color: 'healthy', label: 'Healthy' };
-};
-
-// ─── Public Scoring Function ─────────────────────────────────────────────────
 
 /**
- * Calculates the Trust Score (0-100) using the Dynamic Tiered Scoring System.
- * @param {Object} data - The metadata object returned by fetchRepoMetadata.
- * @returns {Object} Score result with tier info, breakdown, and color.
+ * The four weights for a repository of this size, always totalling 100.
+ * @param {number} stars
+ * @returns {{activity: number, issues: number, forks: number, discussion: number}}
  */
-export const calculateTrustScore = (data) => {
-  const tierInfo = determineTier(data.stars);
-  let result;
-  switch (tierInfo.tier) {
-    case 1: result = scoreTier1(data); break;
-    case 2: result = scoreTier2(data); break;
-    case 3: result = scoreTier3(data); break;
-    default: result = scoreTier4(data); break;
+export const weightsForStars = (stars) => {
+  const x = Math.log10(Math.max(1, stars));
+  let lower = WEIGHT_ANCHORS[0];
+  let upper = WEIGHT_ANCHORS[WEIGHT_ANCHORS.length - 1];
+  for (let i = 0; i < WEIGHT_ANCHORS.length - 1; i += 1) {
+    const a = WEIGHT_ANCHORS[i];
+    const b = WEIGHT_ANCHORS[i + 1];
+    if (x >= Math.log10(a.stars) && x <= Math.log10(b.stars)) {
+      lower = a;
+      upper = b;
+      break;
+    }
   }
-  const { color, label } = mapScoreToColor(result.score);
+  const x0 = Math.log10(lower.stars);
+  const x1 = Math.log10(upper.stars);
+  const t = x1 === x0 ? 0 : clamp01((x - x0) / (x1 - x0));
+  const raw = SIGNAL_KEYS.map((key) => lower[key] + (upper[key] - lower[key]) * t);
+  const rounded = largestRemainder(raw, 100);
+  return Object.fromEntries(SIGNAL_KEYS.map((key, i) => [key, rounded[i]]));
+};
+
+const activitySignal = ({ recentCommitsCount, daysSinceLastPush }) => {
+  const volume = clamp01(recentCommitsCount / SCORE_MODEL.commitsForFullCredit);
+  let recency = 0;
+  if (Number.isFinite(daysSinceLastPush)) {
+    if (daysSinceLastPush <= SCORE_MODEL.recentPushDays) recency = 1;
+    else if (daysSinceLastPush < SCORE_MODEL.stalePushDays) {
+      recency = 1 - (daysSinceLastPush - SCORE_MODEL.recentPushDays) / (SCORE_MODEL.stalePushDays - SCORE_MODEL.recentPushDays);
+    }
+  }
   return {
-    score: result.score, color, label,
-    tier: tierInfo,
-    redFlag: result.redFlag || false,
-    breakdown: result.breakdown,
-    tierNotes: result.notes || [],
+    value: 0.6 * volume + 0.4 * recency,
+    detail: `${recentCommitsCount} commit${recentCommitsCount === 1 ? '' : 's'} in 90 days`,
+    note: recentCommitsCount >= SCORE_MODEL.commitsForFullCredit
+      ? 'Maintained steadily'
+      : recentCommitsCount > 0
+        ? 'Some recent work'
+        : Number.isFinite(daysSinceLastPush) && daysSinceLastPush <= SCORE_MODEL.stalePushDays
+          ? 'Quiet, but pushed in the last year'
+          : 'No activity in the last year',
+  };
+};
+
+const issueSignal = ({ openIssues, closedIssues }) => {
+  const total = openIssues + closedIssues;
+  if (total < SCORE_MODEL.issuesForConfidence) {
+    return {
+      value: 0.5,
+      ratio: null,
+      detail: `${closedIssues} of ${total} issues closed`,
+      note: 'Too few issues to judge — scored neutral',
+    };
+  }
+  const ratio = closedIssues / total;
+  return {
+    value: clamp01(ratio / SCORE_MODEL.issueResolutionTarget),
+    ratio,
+    detail: `${closedIssues} of ${total} issues closed`,
+    note: ratio >= SCORE_MODEL.issueResolutionTarget ? 'Issues are kept up with' : 'Backlog is growing',
+  };
+};
+
+const forkSignal = ({ stars, forks }) => {
+  if (stars <= 0) {
+    return { value: 0, ratio: 0, detail: 'No stars', note: 'No audience to fork it' };
+  }
+  const ratio = forks / stars;
+  return {
+    value: clamp01(ratio / SCORE_MODEL.forkRatioTarget),
+    ratio,
+    detail: `${forks} forks for ${stars} stars (${(ratio * 100).toFixed(1)}%)`,
+    note: ratio >= SCORE_MODEL.forkRatioTarget
+      ? 'Forks in line with stars'
+      : ratio < SCORE_MODEL.redFlagForkRatio && stars >= SCORE_MODEL.redFlagStars
+        ? 'Far fewer forks than stars — possible inflated stars'
+        : 'Fewer forks than stars suggest',
+  };
+};
+
+const discussionSignal = ({ avgCommentsPerIssue }) => ({
+  value: clamp01(avgCommentsPerIssue / SCORE_MODEL.commentsForFullCredit),
+  detail: `${avgCommentsPerIssue.toFixed(1)} comments per issue`,
+  note: avgCommentsPerIssue >= SCORE_MODEL.commentsForFullCredit
+    ? 'Issues get real discussion'
+    : avgCommentsPerIssue > 0
+      ? 'Some discussion'
+      : 'No discussion on recent issues',
+});
+
+/**
+ * How much evidence the repository carries, from 0 to 1: half from stars,
+ * half from age.
+ */
+export const confidenceFor = ({ stars, ageDays }) => (
+  0.5 * clamp01(stars / SCORE_MODEL.starsForFullConfidence)
+  + 0.5 * clamp01(ageDays / SCORE_MODEL.ageDaysForFullConfidence)
+);
+
+const sizeBand = (stars) => {
+  if (stars < 200) return 'Incubator';
+  if (stars < 5000) return 'Growth';
+  if (stars < 10000) return 'Established';
+  return 'High-traffic';
+};
+
+const labelFor = (score, confidence) => {
+  if (score < 40) return { color: 'danger', label: 'Danger' };
+  if (confidence < SCORE_MODEL.lowConfidenceLabelThreshold) return { color: 'warning', label: 'Too new to judge' };
+  if (score <= 70) return { color: 'warning', label: 'Warning' };
+  return { color: 'healthy', label: 'Healthy' };
+};
+
+/**
+ * Scores one repository.
+ *
+ * @param {Object} data - output of fetchRepoMetadata (any field may be missing)
+ * @returns {Object} score, colour, label, breakdown rows that add up to the
+ *   score, and the notes shown under the number.
+ */
+export const calculateTrustScore = (data = {}) => {
+  const input = {
+    stars: Math.max(0, Number(data.stars) || 0),
+    forks: Math.max(0, Number(data.forks) || 0),
+    openIssues: Math.max(0, Number(data.openIssues) || 0),
+    closedIssues: Math.max(0, Number(data.closedIssues) || 0),
+    recentCommitsCount: Math.max(0, Number(data.recentCommitsCount) || 0),
+    avgCommentsPerIssue: Math.max(0, Number(data.avgCommentsPerIssue) || 0),
+    size: Math.max(0, Number(data.size) || 0),
+    daysSinceLastPush: Number.isFinite(Number(data.daysSinceLastPush)) ? Number(data.daysSinceLastPush) : Infinity,
+    ageDays: Math.max(0, Number(data.ageDays) || 0),
+  };
+
+  const weights = weightsForStars(input.stars);
+  const signals = {
+    activity: activitySignal(input),
+    issues: issueSignal(input),
+    forks: forkSignal(input),
+    discussion: discussionSignal(input),
+  };
+
+  const breakdown = {};
+  let sum = 0;
+  for (const key of SIGNAL_KEYS) {
+    const points = Math.round(clamp01(signals[key].value) * weights[key]);
+    sum += points;
+    breakdown[key] = { points, max: weights[key], ...signals[key] };
+  }
+
+  const confidence = confidenceFor(input);
+  let ceiling = Math.round(
+    SCORE_MODEL.lowConfidenceCeiling + (100 - SCORE_MODEL.lowConfidenceCeiling) * confidence,
+  );
+  const redFlag = input.stars >= SCORE_MODEL.redFlagStars
+    && breakdown.forks.ratio !== null
+    && breakdown.forks.ratio < SCORE_MODEL.redFlagForkRatio;
+  let capNote = 'Capped: too new or too small to be called healthy';
+  if (redFlag) {
+    // A red flag is a suspicion, not proof, so it lands at the top of Warning
+    // rather than in Danger. What it must never do is read as Healthy.
+    ceiling = Math.min(ceiling, 70);
+    capNote = 'Capped: red flag on the fork ratio';
+  }
+
+  const notes = [];
+  const isEmpty = input.size === 0 && input.recentCommitsCount === 0;
+  let score = Math.min(sum, ceiling);
+
+  if (isEmpty) {
+    score = 0;
+    notes.push('Repository appears to be empty');
+  }
+  if (input.daysSinceLastPush > 365) notes.push('No pushes in over a year');
+  if (sum > ceiling) notes.push(capNote.replace(/^Capped: /, ''));
+
+  // The evidence row keeps the visible rows equal to the headline number: when
+  // the ceiling binds, the difference is shown as its own line.
+  breakdown.evidence = {
+    points: score - sum,
+    max: 0,
+    detail: `Evidence from ${input.stars} stars and ${input.ageDays} days of history`,
+    note: sum > ceiling ? capNote : 'No cap applied',
+  };
+
+  const { color, label } = labelFor(score, confidence);
+
+  return {
+    score,
+    color,
+    label,
+    confidence,
+    ceiling,
+    redFlag,
+    size: { stars: input.stars, band: sizeBand(input.stars) },
+    breakdown,
+    notes,
   };
 };
