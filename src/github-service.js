@@ -334,7 +334,16 @@ export const fetchRepoMetadata = async (owner, repo) => {
 
   const [repoInfo, recentCommits, closedIssues, recentIssues, openIssuesCount] = await Promise.all([
     request(`/repos/${owner}/${repo}`, token),
-    request(`/repos/${owner}/${repo}/commits?since=${sinceISO}&per_page=100`, token),
+    // 409 is GitHub's answer for a repository with no commits, which is an
+    // empty repository, not a failed check.
+    request(`/repos/${owner}/${repo}/commits?since=${sinceISO}&per_page=100`, token).catch((error) => {
+      if (error instanceof GitHubApiError && error.status === 409) {
+        const empty = [];
+        empty.__empty = true;
+        return empty;
+      }
+      throw error;
+    }),
     countClosedIssues(owner, repo, token),
     request(`/repos/${owner}/${repo}/issues?state=all&sort=updated&per_page=30`, token),
     countOpenIssues(owner, repo, token),
@@ -362,6 +371,10 @@ export const fetchRepoMetadata = async (owner, repo) => {
     size: repoInfo.size ?? 0,
     archived: Boolean(repoInfo.archived),
     disabled: Boolean(repoInfo.disabled),
+    // Only the two unambiguous signs of an empty repository: GitHub answered
+    // 409 for its commits, or it has no default branch at all. Size, stars and
+    // commit counts can all be zero on a real repository.
+    emptyRepository: !repoInfo.default_branch || (Array.isArray(recentCommits) && recentCommits.__empty === true),
     daysSinceLastPush: pushedAt ? Math.floor((now - pushedAt.getTime()) / DAY_MS) : Infinity,
     ageDays: createdAt ? Math.floor((now - createdAt.getTime()) / DAY_MS) : 0,
   };
@@ -425,7 +438,9 @@ const activitySignal = ({ recentCommitsCount, daysSinceLastPush, archived, disab
     return {
       value: 0.5,
       detail: archived ? 'Archived by its owner' : 'Disabled by GitHub',
-      note: 'A finished repository is not an abandoned one — activity scored neutral',
+      note: archived
+        ? 'A finished repository is not an abandoned one — activity scored neutral'
+        : 'Disabled by GitHub, not by its maintainer — activity scored neutral',
     };
   }
   const volume = clamp01(recentCommitsCount / SCORE_MODEL.commitsForFullCredit);
@@ -549,6 +564,7 @@ export const calculateTrustScore = (data = {}) => {
     ageDays: Math.max(0, Number(data.ageDays) || 0),
     archived: Boolean(data.archived),
     disabled: Boolean(data.disabled),
+    emptyRepository: Boolean(data.emptyRepository),
   };
 
   const weights = weightsForStars(input.stars);
@@ -583,15 +599,11 @@ export const calculateTrustScore = (data = {}) => {
   }
 
   const notes = [];
-  // GitHub reports repository size in kilobytes and rounds down, so a small
-  // but perfectly real repository often reports 0. Call a repository empty
-  // only when every count is zero as well.
-  const isEmpty = input.size === 0
-    && input.recentCommitsCount === 0
-    && input.stars === 0
-    && input.forks === 0
-    && input.openIssues === 0
-    && input.closedIssues === 0;
+  // Empty means GitHub said so - a 409 on the commits endpoint, or no default
+  // branch - and nothing else. Size is in kilobytes and rounds down, so a real
+  // small repository reports 0; stars, forks and commits can all be zero on a
+  // repository that exists.
+  const isEmpty = input.emptyRepository;
   let score = Math.min(sum, ceiling);
 
   if (isEmpty) {

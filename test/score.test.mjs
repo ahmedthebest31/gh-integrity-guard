@@ -58,7 +58,6 @@ test('a small, unknown repository is never called healthy', () => {
 
 test('a repository with no evidence is unknown, not dangerous', () => {
   const empty = score({});
-  assert.equal(empty.score, 0);
   assert.equal(empty.label, 'Too new to judge');
   assert.notEqual(empty.color, 'danger');
 });
@@ -79,10 +78,15 @@ test('a repository that reports 0 KB is not treated as empty', () => {
   assert.ok(!result.notes.some((note) => /empty/i.test(note)));
 });
 
-test('a repository with nothing in it still scores zero and says so', () => {
-  const result = score({ size: 0 });
+test('a repository GitHub reports as empty scores zero and says so', () => {
+  const result = score({ size: 0, emptyRepository: true });
   assert.equal(result.score, 0);
   assert.ok(result.notes.some((note) => /empty/i.test(note)));
+
+  // Zero size, zero stars, zero forks, no issues and no commits is not proof
+  // of an empty repository, and must not be treated as one.
+  const quiet = score({ size: 0, stars: 0, forks: 0, openIssues: 0, closedIssues: 0, recentCommitsCount: 0, ageDays: 900 });
+  assert.ok(!quiet.notes.some((note) => /empty/i.test(note)));
 });
 
 test('an established, maintained repository can reach Healthy', () => {
