@@ -756,7 +756,11 @@ const armObserver = () => {
 // ─── Start ───────────────────────────────────────────────────────────────────
 
 const onNavigate = () => {
-  injectCard({ forceRefresh: true });
+  // GitHub moves between repositories without a page load. The cache is keyed
+  // by repository, so a plain inject reuses a score it already has and reads a
+  // new repository once. Forcing a refresh here spent API quota on every
+  // navigation, including the ones that never left the repository.
+  injectCard();
   armObserver();
 };
 
