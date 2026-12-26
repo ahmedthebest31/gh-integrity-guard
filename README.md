@@ -9,7 +9,15 @@ Star farming works. You see a repository with 20,000 stars, you assume it is wor
 
 GitHub Integrity Guard is a browser extension that scores every repository from 0 to 100 while you browse, so the numbers stop being the whole story. It reads public repository data from GitHub's API and nothing else, calculates the score inside your browser, and puts the result in the repository sidebar, or in a floating card when there is no sidebar.
 
-![The Integrity Score card in a GitHub repository sidebar, showing 83 out of 100, Healthy, with the four signal rows and their points](store/screenshots/01%20-%20Card%20in%20the%20repository%20sidebar.png)
+The card in dark mode, in three states: healthy, warning, and a red flag.
+
+<table>
+  <tr>
+    <td><img src="docs/readme/healthy.png" width="260" alt="The Integrity Score card in dark mode: 83 out of 100, Healthy, for a repository with 559,000 stars. Commit Activity 25 out of 30, Issue Health 30 out of 30, Forks and Stars 21 out of 30, Discussion 7 out of 10, each with its number spelled out underneath."></td>
+    <td><img src="docs/readme/warning.png" width="260" alt="The same card in dark mode: 62 out of 100, Warning, with all four rows scoring lower and their numbers spelled out underneath each label."></td>
+    <td><img src="docs/readme/red-flag.png" width="260" alt="The same card in dark mode: 70 out of 100, Warning, with a red flag banner reading far fewer forks than a repository this popular should have, and an evidence row of minus one."></td>
+  </tr>
+</table>
 
 ## How it scores
 
@@ -139,6 +147,7 @@ Everything used to publish the extension lives in `store/`:
 - `store/icon-128.png` and `store/icon-512.png`: the product icon.
 - `store/promo-440x280.png`: the Chrome Web Store promo tile.
 - `store/screenshots/`: five 1280x800 screenshots: the card in a repository sidebar, the "too new to judge" state, and the danger, red flag and warning states.
+- `docs/readme/`: the three dark card images this README shows, captured from the running extension at twice their displayed size.
 
 ## Roadmap
 
