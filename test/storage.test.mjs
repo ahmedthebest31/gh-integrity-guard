@@ -7,9 +7,15 @@ const area = new Map();
 globalThis.chrome = {
   storage: {
     local: {
-      get: async (key) => (area.has(key) ? { [key]: area.get(key) } : {}),
+      get: async (key) => {
+        if (key === null || key === undefined) return Object.fromEntries(area);
+        if (Array.isArray(key)) return Object.fromEntries(key.filter((k) => area.has(k)).map((k) => [k, area.get(k)]));
+        return area.has(key) ? { [key]: area.get(key) } : {};
+      },
       set: async (entries) => { for (const [key, value] of Object.entries(entries)) area.set(key, value); },
-      remove: async (key) => { area.delete(key); },
+      remove: async (key) => {
+        for (const k of (Array.isArray(key) ? key : [key])) area.delete(k);
+      },
     },
   },
 };
@@ -48,4 +54,24 @@ test('decrypting tampered content fails closed', async () => {
   const encrypted = await encryptData('ghp_example_token_value_1234567890');
   const tampered = { iv: encrypted.iv, content: encrypted.content.slice(0, -4) + 'AAAA' };
   assert.equal(await decryptData(tampered), null);
+});
+
+test('expired entries are pruned when something new is written', async () => {
+  area.set('stale_one', { value: 'x', expiry: Date.now() - 60000 });
+  area.set('stale_two', { value: 'y', expiry: Date.now() - 1000 });
+  await setWithExpiry('fresh', { score: 7 }, 60);
+  assert.equal(area.has('stale_one'), false, 'expired entries should be removed on write');
+  assert.equal(area.has('stale_two'), false);
+  assert.ok(area.has('fresh'));
+});
+
+test('two encryptions that start together share one key', async () => {
+  // A fresh module instance and an empty store, so neither call can find a key:
+  // this is the race that used to leave the first ciphertext unreadable.
+  area.clear();
+  const fresh = await import('../src/storage.js?race');
+  const [first, second] = await Promise.all([fresh.encryptData('first secret'), fresh.encryptData('second secret')]);
+  assert.equal(await fresh.decryptData(first), 'first secret');
+  assert.equal(await fresh.decryptData(second), 'second secret');
+  assert.equal(typeof area.get('__integrity_guard_enc_key'), 'string');
 });
