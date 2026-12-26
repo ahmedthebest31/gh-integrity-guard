@@ -10,7 +10,7 @@ GitHub Integrity Guard
 | --- | --- |
 | Licence | GPL-3.0 (the repository licence, `LICENSE`) |
 | Chrome category | Developer Tools |
-| Firefox category | Developer Tools |
+| Firefox category | Web Development |
 | Data collected | None |
 | Homepage | https://github.com/ahmedthebest31/gh-integrity-guard |
 | Support | https://github.com/ahmedthebest31/gh-integrity-guard/issues |
