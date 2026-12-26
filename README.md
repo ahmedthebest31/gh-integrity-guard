@@ -16,6 +16,8 @@ The point is simple: stars are easy to fake, so the score looks past them. Four 
 
 There is no AI in this project. No models, no guesswork, no tracking, no servers. The same repository always gets the same score, and every number behind it can be checked by hand on the repository page.
 
+![The Integrity Score card in a GitHub repository sidebar, showing 83 out of 100, Healthy, with the four signal rows and their points](store/screenshots/01%20-%20Card%20in%20the%20repository%20sidebar.png)
+
 ## Install
 
 From the official stores:
