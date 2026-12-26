@@ -29,6 +29,27 @@
  * @param {number} [ttlInMinutes=1440] - Time to live in minutes (default 24 hours).
  * @returns {Promise<void>}
  */
+/**
+ * Removes entries whose time to live has passed. Expired entries used to sit in
+ * storage until something happened to read them, so a browser that scored a few
+ * hundred repositories kept every one of them for good. Called on every write,
+ * which is one small local read and keeps the store bounded.
+ * @returns {Promise<void>}
+ */
+const pruneExpired = async () => {
+  try {
+    const all = await chrome.storage.local.get(null);
+    const now = Date.now();
+    const stale = Object.keys(all).filter((key) => {
+      const item = all[key];
+      return item && typeof item === 'object' && typeof item.expiry === 'number' && now > item.expiry;
+    });
+    if (stale.length > 0) await chrome.storage.local.remove(stale);
+  } catch (error) {
+    console.warn('[gh-integrity-guard] Could not prune expired entries.', error);
+  }
+};
+
 export const setWithExpiry = async (key, value, ttlInMinutes = 1440) => {
   try {
     const now = new Date();
@@ -37,6 +58,7 @@ export const setWithExpiry = async (key, value, ttlInMinutes = 1440) => {
       expiry: now.getTime() + ttlInMinutes * 60000,
     };
     await chrome.storage.local.set({ [key]: item });
+    await pruneExpired();
   } catch (error) {
     console.error(`Error saving to storage with key ${key}:`, error);
   }
