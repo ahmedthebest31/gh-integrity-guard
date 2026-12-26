@@ -15,8 +15,8 @@ test('the clipboard text carries the headline and every row with its numbers', (
   assert.match(text, /ahmedthebest31\/gh-integrity-guard/);
   assert.match(text, new RegExp(`Integrity Score: ${result.score}\/100 \\(${result.label}\\)`));
   for (const label of Object.values(labels)) assert.ok(text.includes(`${label}: `), `missing ${label}`);
-  assert.match(text, /Commits \(90d\): \d+\/\d+ — 11 commits in 90 days/);
-  assert.match(text, /Forks \/ Stars: \d+\/\d+ — 58 forks, 6\.4% of stars/);
+  assert.match(text, /Commits \(90d\): \d+\/\d+ · 11 commits in 90 days/);
+  assert.match(text, /Forks \/ Stars: \d+\/\d+ · 58 forks, 6\.4% of stars/);
   assert.ok(text.split('\n').length >= 6);
 });
 
@@ -29,7 +29,8 @@ test('the clipboard text shows the evidence row only when the cap applies', () =
     ageDays: 20, openIssues: 0, closedIssues: 6, avgCommentsPerIssue: 3,
   });
   const text = formatBreakdown(capped, { labels });
-  assert.match(text, /^Evidence: -\d+ — /m);
+  assert.match(text, /^Evidence: -\d+( \(.*\))?$/m);
+  assert.ok(!/—/.test(text), 'no em dash in the copied text');
 });
 
 test('nothing to copy returns an empty string', () => {

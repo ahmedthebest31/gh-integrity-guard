@@ -609,7 +609,8 @@ export const calculateTrustScore = (data = {}) => {
     notes.push('Repository appears to be empty');
   }
   if (input.daysSinceLastPush > 365 && !input.archived && !input.disabled) notes.push('No pushes in over a year');
-  if (sum > ceiling) notes.push(capNote.replace(/^Capped: /, ''));
+  // The red flag has its own banner in the card, so the note does not repeat it.
+  if (sum > ceiling && !redFlag) notes.push(capNote.replace(/^Capped: /, ''));
 
   // The evidence row keeps the visible rows equal to the headline number: when
   // the ceiling binds, the difference is shown as its own line.

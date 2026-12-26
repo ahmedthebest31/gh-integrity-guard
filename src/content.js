@@ -632,8 +632,13 @@ const renderBreakdown = (card, breakdown) => {
       }
       const evidenceDetail = evidenceRow.querySelector('[data-ig-detail="evidence"]');
       if (evidenceDetail) {
-        const capped = evidence.note && evidence.note !== 'No cap applied';
-        const note = capped ? ` — ${evidence.note.replace(/^Capped: /, '')}` : '';
+        // The red flag has its own banner a few pixels below, so repeating it
+        // here said the same thing twice. Only the low-confidence cap, which
+        // has no banner, is explained in the row, as its own sentence.
+        const lowConfidence = evidence.note
+          && evidence.note !== 'No cap applied'
+          && !/red flag/i.test(evidence.note);
+        const note = lowConfidence ? `. ${evidence.note.replace(/^Capped: /, '')}` : '';
         evidenceDetail.textContent = `${evidence.detail || ''}${note}`;
       }
     }

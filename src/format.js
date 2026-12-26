@@ -15,19 +15,21 @@
 export const formatBreakdown = (result, { nwo = '', labels = {} } = {}) => {
   if (!result || !result.breakdown) return '';
   const lines = [];
-  lines.push(`GitHub Integrity Guard${nwo ? ` — ${nwo}` : ''}`);
+  lines.push(`GitHub Integrity Guard${nwo ? ` (${nwo})` : ''}`);
   lines.push(`Integrity Score: ${result.score}/100 (${result.label})`);
 
   for (const [key, label] of Object.entries(labels)) {
     const row = result.breakdown[key];
     if (!row) continue;
-    const detail = row.detail ? ` — ${row.detail}` : '';
+    const detail = row.detail ? ` · ${row.detail}` : '';
     lines.push(`${label}: ${row.points}/${row.max}${detail}`);
   }
 
   const evidence = result.breakdown.evidence;
   if (evidence && evidence.points !== 0) {
-    lines.push(`Evidence: ${evidence.points} — ${evidence.note}`);
+    // The red flag gets its own line below, so it is not repeated here.
+    const note = evidence.note && !/red flag/i.test(evidence.note) ? ` (${evidence.note})` : '';
+    lines.push(`Evidence: ${evidence.points}${note}`);
   }
   if (result.redFlag) lines.push('Red flag: far fewer forks than expected');
   if (result.notes?.length) lines.push(`Notes: ${result.notes.join('; ')}`);
