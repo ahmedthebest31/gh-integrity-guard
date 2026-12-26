@@ -70,8 +70,5 @@ document.addEventListener('DOMContentLoaded', init);
 
 const optionsLink = document.getElementById('options-link');
 if (optionsLink) {
-  optionsLink.addEventListener('click', (event) => {
-    event.preventDefault();
-    chrome.runtime.openOptionsPage();
-  });
+  optionsLink.addEventListener('click', () => chrome.runtime.openOptionsPage());
 }
