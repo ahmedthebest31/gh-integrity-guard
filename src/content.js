@@ -1,108 +1,135 @@
 /**
  * @fileoverview Content script for GitHub Integrity Guard.
- * Injects a Trust Score card into the GitHub repository sidebar, with a
- * floating bottom-right fallback for small screens or missing sidebar.
- * Includes a Copy-to-Clipboard button with full accessibility support.
+ *
+ * Injects one Trust Score card into a repository page: into the sidebar when
+ * there is one, as a floating card otherwise. Only repository pages are
+ * touched, and only after GitHub's own meta tag says so (see page.js).
+ *
+ * Accessibility is the product, so the rules are explicit:
+ *  - exactly one live region, polite, carrying one short sentence;
+ *  - the card itself is not a live region, so nothing is announced twice;
+ *  - every control is a real button, reachable by Tab and activated by Enter
+ *    and Space;
+ *  - dismissing the card hides it for that repository and leaves a visible,
+ *    keyboard-reachable way to bring it back.
  */
 
-const INTEGRITY_CARD_ID = 'gh-integrity-guard-card';
+const CARD_ID = 'gh-integrity-guard-card';
+const REOPEN_ID = 'gh-integrity-guard-reopen';
+const DISMISS_KEY = 'gh_integrity_dismissed';
 const SIDEBAR_WAIT_MS = 3000;
 const SMALL_SCREEN_PX = 768;
+const OBSERVER_BUDGET_MS = 10000;
 const GITHUB_TOKEN_URL = 'https://github.com/settings/tokens/new';
 
-// ─── Styles ──────────────────────────────────────────────────────────────────
+const MODULE_URLS = {
+  page: 'page.js',
+  storage: 'storage.js',
+  service: 'github-service.js',
+};
 
 const CARD_STYLES = {
   wrapper: `
-    border: 1px solid var(--color-border-default, #d0d7de);
+    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
     border-radius: 6px;
     padding: 16px;
     margin-top: 16px;
     margin-bottom: 16px;
-    background-color: var(--color-canvas-subtle, #f6f8fa);
-    color: var(--color-fg-default, #24292f);
+    background-color: var(--bgColor-muted, var(--color-canvas-subtle, #f6f8fa));
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
+    box-sizing: border-box;
   `,
   floating: `
     position: fixed;
     bottom: 20px;
     right: 20px;
     z-index: 2147483647;
-    width: 320px;
+    width: 340px;
     max-width: calc(100vw - 40px);
     max-height: calc(100vh - 40px);
     overflow-y: auto;
-    box-shadow: 0 12px 28px rgba(0,0,0,0.5);
-    border: 1px solid var(--color-border-default, #30363d);
+    box-shadow: 0 12px 28px rgba(0,0,0,0.35);
+    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
     border-radius: 12px;
     padding: 16px;
-    background-color: var(--color-canvas-default, #0d1117);
-    color: var(--color-fg-default, #c9d1d9);
-    backdrop-filter: blur(8px);
-    transition: opacity 0.3s ease, transform 0.3s ease;
+    background-color: var(--bgColor-default, var(--color-canvas-default, #ffffff));
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
+    box-sizing: border-box;
   `,
-  closeBtn: `
-    background: none;
-    border: none;
+  reopen: `
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 2147483647;
+    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
+    border-radius: 999px;
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
     cursor: pointer;
-    font-size: 16px;
-    color: var(--color-fg-muted, #8b949e);
-    padding: 0 4px;
-    line-height: 1;
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
+    background-color: var(--bgColor-overlay, var(--color-canvas-overlay, #ffffff));
+    box-shadow: 0 8px 20px rgba(0,0,0,0.35);
   `,
-  copyBtn: `
+  iconBtn: `
     background: none;
-    border: 1px solid var(--color-border-default, #30363d);
+    border: 1px solid transparent;
     border-radius: 4px;
     cursor: pointer;
-    padding: 2px 6px;
-    color: var(--color-fg-muted, #8b949e);
+    padding: 4px 6px;
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
     line-height: 1;
     font-size: 14px;
     transition: color 0.2s ease, border-color 0.2s ease;
   `,
   scoreBox: `
-    background-color: var(--color-canvas-default, #0d1117);
-    border: 1px solid var(--color-border-muted, #21262d);
+    border: 1px solid var(--borderColor-muted, var(--color-border-muted, #d1d9e0));
     border-radius: 6px;
     padding: 12px;
     text-align: center;
   `,
   scoreValue: `
+    display: block;
     font-size: 28px;
     font-weight: bold;
-    color: var(--color-fg-default, #c9d1d9);
+    line-height: 1.2;
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
   `,
-  tierBadge: `
+  label: `
+    margin: 4px 0 0 0;
+    font-size: 12px;
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+  `,
+  badge: `
     display: inline-block;
     font-size: 12px;
     font-weight: 600;
     padding: 2px 8px;
     border-radius: 12px;
-    margin-top: 4px;
-    background-color: var(--color-neutral-muted, rgba(110,118,129,0.4));
-    color: var(--color-fg-default, #c9d1d9);
+    margin-top: 6px;
+    background-color: var(--bgColor-neutral-muted, var(--color-neutral-muted, rgba(129,139,152,0.2))));
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
   `,
   metricRow: `
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 4px 0;
     font-size: 12px;
-    color: var(--color-fg-muted, #8b949e);
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
   `,
   progressTrack: `
     width: 60px;
+    flex: 0 0 60px;
     height: 6px;
-    background-color: var(--color-border-muted, #21262d);
+    background-color: var(--borderColor-muted, var(--color-border-muted, #d1d9e0));
     border-radius: 3px;
     overflow: hidden;
-    margin-left: 8px;
   `,
-  redFlagBanner: `
+  banner: `
     display: none;
-    background-color: var(--color-danger-subtle, rgba(255,129,130,0.1));
-    color: var(--color-danger-fg, #ff7b72);
-    border: 1px solid var(--color-danger-emphasis, #f85149);
     border-radius: 6px;
     padding: 8px;
     margin-top: 8px;
@@ -112,8 +139,8 @@ const CARD_STYLES = {
   `,
   errorBox: `
     display: none;
-    background-color: var(--color-danger-subtle, rgba(255,129,130,0.1));
-    border: 1px solid var(--color-danger-emphasis, #f85149);
+    background-color: var(--bgColor-danger-muted, var(--color-danger-subtle, rgba(255,129,130,0.1))));
+    border: 1px solid var(--borderColor-danger-emphasis, var(--color-danger-emphasis, #cf222e));
     border-radius: 6px;
     padding: 12px;
     margin-top: 10px;
@@ -122,13 +149,13 @@ const CARD_STYLES = {
     margin: 0 0 6px 0;
     font-size: 14px;
     font-weight: 600;
-    color: var(--color-danger-fg, #ff7b72);
+    color: var(--fgColor-danger, var(--color-danger-fg, #d1242f));
   `,
   errorDesc: `
     margin: 0 0 12px 0;
     font-size: 13px;
     line-height: 1.5;
-    color: var(--color-fg-default, #c9d1d9);
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
   `,
   errorActions: `
     display: flex;
@@ -136,375 +163,398 @@ const CARD_STYLES = {
     gap: 8px;
   `,
   actionBtn: `
-    border: 1px solid var(--color-border-default, #30363d);
+    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
     border-radius: 6px;
     padding: 5px 12px;
+    font: inherit;
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    color: var(--color-fg-default, #c9d1d9);
-    background-color: var(--color-canvas-default, #0d1117);
-    transition: border-color 0.2s ease, color 0.2s ease;
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
+    background-color: var(--bgColor-default, var(--color-canvas-default, #ffffff));
   `,
   actionBtnPrimary: `
     color: #ffffff;
-    background-color: var(--color-success-emphasis, #2da44e);
+    background-color: var(--bgColor-success-emphasis, var(--color-success-emphasis, #1f883d));
     border-color: rgba(27, 31, 36, 0.15);
   `,
 };
 
-// ─── Clipboard SVG icon ──────────────────────────────────────────────────────
-
 const COPY_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/><path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>`;
-
 const CHECK_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg>`;
+const SR_ONLY = 'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;';
 
-// ─── Card builder ────────────────────────────────────────────────────────────
+const SIGNAL_LABELS = {
+  activity: 'Commit Activity',
+  issues: 'Issue Health',
+  forks: 'Forks / Stars',
+  discussion: 'Discussion',
+};
 
+const breakdownRowHtml = (key, label) => `
+  <div style="${CARD_STYLES.metricRow}" data-ig-row="${key}">
+    <span>${label}</span>
+    <span style="display:flex;align-items:center;gap:8px;">
+      <span data-ig-points="${key}"></span>
+      <span style="${CARD_STYLES.progressTrack}"><span data-ig-bar="${key}" style="display:block;height:100%;width:0;border-radius:3px;"></span></span>
+    </span>
+  </div>`;
+
+/**
+ * Builds the card. Nothing here is a live region except the one summary line at
+ * the end, which is why the card can be updated repeatedly without a screen
+ * reader narrating the whole tree each time.
+ * @param {boolean} isFloating
+ * @returns {HTMLDivElement}
+ */
 const createIntegrityCard = (isFloating = false) => {
   const card = document.createElement('div');
-  card.id = INTEGRITY_CARD_ID;
+  card.id = CARD_ID;
   card.className = isFloating ? '' : 'BorderGrid-row';
   card.setAttribute('role', 'region');
-  card.setAttribute('aria-label', 'GitHub Integrity Guard Scorecard');
-  card.setAttribute('aria-live', 'polite');
+  card.setAttribute('aria-label', 'GitHub Integrity Guard score');
   card.style.cssText = isFloating ? CARD_STYLES.floating : CARD_STYLES.wrapper;
-
-  const closeBtnHtml = isFloating
-    ? `<button data-ig-close style="${CARD_STYLES.closeBtn}" aria-label="Close Integrity Score" title="Close">✕</button>`
-    : '';
 
   card.innerHTML = `
     <div class="BorderGrid-cell">
       <h2 class="h4 mb-2 d-flex flex-justify-between flex-items-center">
-        <span><span aria-hidden="true">🛡️</span> Integrity Score</span>
-        <span style="display:flex;align-items:center;gap:6px;">
-          <button data-ig-copy style="${CARD_STYLES.copyBtn}" aria-label="Copy Trust Score result to clipboard" title="Copy score">${COPY_ICON_SVG}</button>
-          <span data-ig-status class="color-fg-muted text-small">Pending</span>
-          ${closeBtnHtml}
+        <span>Integrity Score</span>
+        <span style="display:flex;align-items:center;gap:2px;">
+          <button type="button" data-ig-copy style="${CARD_STYLES.iconBtn}" aria-label="Copy the score summary" title="Copy score">${COPY_ICON_SVG}</button>
+          <button type="button" data-ig-dismiss style="${CARD_STYLES.iconBtn}" aria-label="Dismiss the Integrity Score card for this repository" title="Dismiss">✕</button>
         </span>
       </h2>
 
       <div data-ig-score-box style="${CARD_STYLES.scoreBox}">
         <span data-ig-score style="${CARD_STYLES.scoreValue}">--/100</span>
-        <p data-ig-label class="text-small color-fg-muted mt-1 mb-0">Analyzing repository health…</p>
-        <span data-ig-tier style="${CARD_STYLES.tierBadge}; display:none;"></span>
+        <p data-ig-label style="${CARD_STYLES.label}">Checking this repository…</p>
+        <span data-ig-badge style="${CARD_STYLES.badge}; display:none;"></span>
       </div>
 
       <div data-ig-error style="${CARD_STYLES.errorBox}">
         <p data-ig-error-title style="${CARD_STYLES.errorTitle}"></p>
         <p data-ig-error-desc style="${CARD_STYLES.errorDesc}"></p>
         <div style="${CARD_STYLES.errorActions}">
-          <button data-ig-token-btn style="${CARD_STYLES.actionBtn} ${CARD_STYLES.actionBtnPrimary}" hidden aria-label="Create a free GitHub token in a new tab">Create a free token</button>
-          <button data-ig-error-dismiss style="${CARD_STYLES.actionBtn}" aria-label="Dismiss this integrity score error">Dismiss</button>
+          <button type="button" data-ig-primary style="${CARD_STYLES.actionBtn} ${CARD_STYLES.actionBtnPrimary}" hidden></button>
+          <button type="button" data-ig-error-dismiss style="${CARD_STYLES.actionBtn}" aria-label="Dismiss this error">Dismiss</button>
         </div>
       </div>
 
       <div data-ig-breakdown style="margin-top: 10px; display: none;">
-        <div style="${CARD_STYLES.metricRow}"><span>Forks / Stars</span><div style="display:flex;align-items:center;"><span data-ig-forks-pts></span><div style="${CARD_STYLES.progressTrack}"><div data-ig-forks-bar style="height:100%;border-radius:3px;"></div></div></div></div>
-        <div style="${CARD_STYLES.metricRow}"><span>Commit Activity</span><div style="display:flex;align-items:center;"><span data-ig-commits-pts></span><div style="${CARD_STYLES.progressTrack}"><div data-ig-commits-bar style="height:100%;border-radius:3px;"></div></div></div></div>
-        <div style="${CARD_STYLES.metricRow}"><span>Issue Health</span><div style="display:flex;align-items:center;"><span data-ig-issues-pts></span><div style="${CARD_STYLES.progressTrack}"><div data-ig-issues-bar style="height:100%;border-radius:3px;"></div></div></div></div>
-        <div style="${CARD_STYLES.metricRow}"><span>Discussion</span><div style="display:flex;align-items:center;"><span data-ig-discussion-pts></span><div style="${CARD_STYLES.progressTrack}"><div data-ig-discussion-bar style="height:100%;border-radius:3px;"></div></div></div></div>
+        ${Object.entries(SIGNAL_LABELS).map(([key, label]) => breakdownRowHtml(key, label)).join('')}
+        <div style="${CARD_STYLES.metricRow}; display:none;" data-ig-row="evidence">
+          <span>Evidence</span><span data-ig-points="evidence"></span>
+        </div>
       </div>
 
-      <div data-ig-tier-notes style="margin-top:6px;display:none;font-size:12px;color:var(--color-fg-muted);"></div>
+      <div data-ig-notes style="margin-top:6px;display:none;font-size:12px;color:var(--color-fg-muted);"></div>
 
-      <div data-ig-redflag style="${CARD_STYLES.redFlagBanner}" role="alert">
-        <span aria-hidden="true">⚠️</span> Red Flag: Abnormally low fork ratio for a popular repository
+      <div data-ig-redflag style="${CARD_STYLES.banner}; background-color:var(--bgColor-danger-muted, var(--color-danger-subtle, rgba(255,129,130,0.1)))); color:var(--fgColor-danger, var(--color-danger-fg, #d1242f)); border:1px solid var(--borderColor-danger-emphasis, var(--color-danger-emphasis, #cf222e));">
+        Red flag: far fewer forks than a repository this popular should have
       </div>
 
-      <span data-ig-sr-summary class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0;"></span>
-
-      <span data-ig-live aria-live="assertive" role="status" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0;"></span>
+      <p data-ig-live aria-live="polite" aria-atomic="true" style="${SR_ONLY}"></p>
     </div>
   `;
 
-  // Wire close button
-  if (isFloating) {
-    const closeBtn = card.querySelector('[data-ig-close]');
-    if (closeBtn) closeBtn.addEventListener('click', () => card.remove());
-  }
-
-  // Wire copy button
-  const copyBtn = card.querySelector('[data-ig-copy]');
-  if (copyBtn) {
-    copyBtn.addEventListener('click', () => handleCopy(card, copyBtn));
-  }
-
-  // Wire error panel buttons
-  const tokenBtn = card.querySelector('[data-ig-token-btn]');
-  if (tokenBtn) tokenBtn.addEventListener('click', openTokenPage);
-
-  const dismissBtn = card.querySelector('[data-ig-error-dismiss]');
-  if (dismissBtn) dismissBtn.addEventListener('click', () => card.remove());
+  card.querySelector('[data-ig-dismiss]')?.addEventListener('click', () => dismissCard());
+  card.querySelector('[data-ig-error-dismiss]')?.addEventListener('click', () => dismissCard());
+  card.querySelector('[data-ig-copy]')?.addEventListener('click', (event) => handleCopy(card, event.currentTarget));
 
   return card;
 };
 
-// ─── Copy-to-Clipboard handler ───────────────────────────────────────────────
+// ─── Dismiss and reopen ──────────────────────────────────────────────────────
+
+const dismissedSet = new Set();
+
+const loadDismissed = async (storage) => {
+  try {
+    const saved = await storage.getWithExpiry(DISMISS_KEY);
+    if (Array.isArray(saved)) saved.forEach((nwo) => dismissedSet.add(nwo));
+  } catch (error) {
+    console.warn('[gh-integrity-guard] Could not read dismissed repositories.', error);
+  }
+};
+
+const rememberDismissed = async (nwo) => {
+  dismissedSet.add(nwo);
+  try {
+    const { setWithExpiry } = await import(chrome.runtime.getURL(MODULE_URLS.storage));
+    await setWithExpiry(DISMISS_KEY, [...dismissedSet], 60 * 24 * 365);
+  } catch (error) {
+    console.warn('[gh-integrity-guard] Could not save the dismissal.', error);
+  }
+};
+
+/**
+ * A dismiss has to survive the next page load and still be undoable, so it
+ * leaves a labelled button behind instead of an invisible state.
+ */
+const dismissCard = () => {
+  const card = document.getElementById(CARD_ID);
+  const nwo = currentNwo();
+  card?.remove();
+  if (nwo) rememberDismissed(nwo);
+  showReopenButton();
+  const reopen = document.getElementById(REOPEN_ID);
+  if (reopen) reopen.focus();
+};
+
+const showReopenButton = () => {
+  if (document.getElementById(REOPEN_ID)) return;
+  const btn = document.createElement('button');
+  btn.id = REOPEN_ID;
+  btn.type = 'button';
+  btn.textContent = 'Show Integrity Score';
+  btn.setAttribute('aria-label', 'Show the Integrity Score card');
+  btn.style.cssText = CARD_STYLES.reopen;
+  btn.addEventListener('click', () => {
+    btn.remove();
+    const nwo = currentNwo();
+    if (nwo) dismissedSet.delete(nwo);
+    injectCard({ ignoreDismissed: true });
+  });
+  document.body.appendChild(btn);
+};
+
+const hideReopenButton = () => document.getElementById(REOPEN_ID)?.remove();
+
+// ─── Copy ────────────────────────────────────────────────────────────────────
 
 const handleCopy = async (card, btn) => {
-  const srSummary = card.querySelector('[data-ig-sr-summary]');
-  const liveRegion = card.querySelector('[data-ig-live]');
-  const textToCopy = srSummary ? srSummary.textContent : '';
-
-  if (!textToCopy) return;
+  const summary = card.querySelector('[data-ig-live]');
+  const text = summary?.textContent?.trim();
+  if (!text) return;
 
   try {
-    await navigator.clipboard.writeText(textToCopy);
-    // Visual feedback — swap icon
+    await navigator.clipboard.writeText(text);
     btn.innerHTML = CHECK_ICON_SVG;
-    btn.style.color = 'var(--color-success-fg)';
-    btn.style.borderColor = 'var(--color-success-fg)';
-
-    // Announce to screen readers
-    if (liveRegion) liveRegion.textContent = 'Score copied to clipboard';
-
+    announce(card, 'Score summary copied to the clipboard.');
     setTimeout(() => {
       btn.innerHTML = COPY_ICON_SVG;
-      btn.style.color = '';
-      btn.style.borderColor = '';
-      if (liveRegion) liveRegion.textContent = '';
+      announce(card, '');
     }, 2000);
   } catch {
-    if (liveRegion) liveRegion.textContent = 'Failed to copy score';
+    announce(card, 'Could not copy the score summary.');
   }
 };
 
-// ─── Token page helper ───────────────────────────────────────────────────────
-
-const openTokenPage = () => {
-  window.open(GITHUB_TOKEN_URL, '_blank', 'noopener,noreferrer');
+/**
+ * The only announcement path in the extension: one polite region, one short
+ * sentence, replaced rather than appended.
+ */
+const announce = (card, message) => {
+  const region = card.querySelector('[data-ig-live]');
+  if (region) region.textContent = message;
 };
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+// ─── Colours ─────────────────────────────────────────────────────────────────
 
-const colorToCssVar = (colorKey) => {
-  const map = {
-    danger:  'var(--color-danger-fg)',
-    warning: 'var(--color-attention-fg)',
-    healthy: 'var(--color-success-fg)',
-  };
-  return map[colorKey] ?? 'var(--color-fg-default)';
+const colorToCssVar = (colorKey) => ({
+  danger: 'var(--fgColor-danger, var(--color-danger-fg, #d1242f))',
+  warning: 'var(--fgColor-attention, var(--color-attention-fg, #9a6700))',
+  healthy: 'var(--fgColor-success, var(--color-success-fg, #1a7f37))',
+}[colorKey] ?? 'var(--fgColor-default, var(--color-fg-default, #1f2328))');
+
+const rowColor = (points, max) => {
+  if (!max) return 'var(--borderColor-muted, var(--color-border-muted, #d1d9e0))';
+  const ratio = points / max;
+  if (ratio >= 0.7) return 'var(--fgColor-success, var(--color-success-fg, #1a7f37))';
+  if (ratio >= 0.4) return 'var(--fgColor-attention, var(--color-attention-fg, #9a6700))';
+  return 'var(--fgColor-danger, var(--color-danger-fg, #d1242f))';
 };
 
-const fillBar = (bar, points, max, cssColor) => {
-  if (typeof points === 'string' || typeof max === 'string') {
-    bar.style.width = points === '✓' ? '100%' : '0%';
-    bar.style.backgroundColor = points === '✓' ? 'var(--color-success-fg)' : 'var(--color-border-muted)';
-    return;
-  }
-  const pct = max > 0 ? Math.round((points / max) * 100) : 0;
-  bar.style.width = `${pct}%`;
-  bar.style.backgroundColor = cssColor;
+// ─── Card update ─────────────────────────────────────────────────────────────
+
+const resetCard = (card) => {
+  card.querySelector('[data-ig-error]').style.display = 'none';
+  card.querySelector('[data-ig-breakdown]').style.display = 'none';
+  card.querySelector('[data-ig-notes]').style.display = 'none';
+  card.querySelector('[data-ig-redflag]').style.display = 'none';
+  card.querySelector('[data-ig-badge]').style.display = 'none';
+  const scoreBox = card.querySelector('[data-ig-score-box]');
+  if (scoreBox) scoreBox.style.display = 'block';
+  card.querySelector('[data-ig-score]').textContent = '--/100';
+  card.querySelector('[data-ig-label]').textContent = 'Checking this repository…';
+  announce(card, '');
 };
 
-const barStatusColor = (points, max) => {
-  if (typeof points === 'string' || typeof max === 'string') return 'var(--color-border-muted)';
-  const ratio = max > 0 ? points / max : 0;
-  if (ratio >= 0.7) return 'var(--color-success-fg)';
-  if (ratio >= 0.4) return 'var(--color-attention-fg)';
-  return 'var(--color-danger-fg)';
-};
+const renderBreakdown = (card, breakdown) => {
+  const container = card.querySelector('[data-ig-breakdown]');
+  container.style.display = 'block';
 
-// ─── Card updater ────────────────────────────────────────────────────────────
-
-const updateCardWithScore = (scoreData) => {
-  const card = document.getElementById(INTEGRITY_CARD_ID);
-  if (!card) return;
-
-  const $ = (sel) => card.querySelector(sel);
-
-  const scoreEl     = $('[data-ig-score]');
-  const labelEl     = $('[data-ig-label]');
-  const statusEl    = $('[data-ig-status]');
-  const breakdownEl = $('[data-ig-breakdown]');
-  const redFlagEl   = $('[data-ig-redflag]');
-  const srSummary   = $('[data-ig-sr-summary]');
-  const tierEl      = $('[data-ig-tier]');
-  const tierNotesEl = $('[data-ig-tier-notes]');
-  const liveRegion  = $('[data-ig-live]');
-
-  // ── Error / simple result (no breakdown) ──
-  if (!scoreData.breakdown) {
-    const scoreBoxEl   = $('[data-ig-score-box]');
-    const errorBoxEl   = $('[data-ig-error]');
-    const errorTitleEl = $('[data-ig-error-title]');
-    const errorDescEl  = $('[data-ig-error-desc]');
-    const tokenBtnEl   = $('[data-ig-token-btn]');
-    const dismissBtnEl = $('[data-ig-error-dismiss]');
-
-    const errorTitleText = scoreData.title || 'Audit failed';
-    const errorDescText  = scoreData.desc || '';
-
-    if (scoreEl) scoreEl.textContent = typeof scoreData.score === 'number' ? `${scoreData.score}/100` : scoreData.score;
-    if (labelEl) labelEl.textContent = errorDescText;
-
-    if (scoreBoxEl) scoreBoxEl.style.display = 'none';
-    if (errorBoxEl && errorTitleEl && errorDescEl) {
-      errorTitleEl.textContent = errorTitleText;
-      errorDescEl.textContent = errorDescText;
-      errorBoxEl.style.display = 'block';
-      if (tokenBtnEl) tokenBtnEl.hidden = !scoreData.tokenAction;
-      if (dismissBtnEl) dismissBtnEl.style.display = 'inline-block';
+  for (const key of Object.keys(SIGNAL_LABELS)) {
+    const row = breakdown[key];
+    if (!row) continue;
+    const pointsEl = container.querySelector(`[data-ig-points="${key}"]`);
+    const barEl = container.querySelector(`[data-ig-bar="${key}"]`);
+    if (pointsEl) pointsEl.textContent = `${row.points}/${row.max}`;
+    if (barEl) {
+      barEl.style.width = row.max > 0 ? `${Math.round((row.points / row.max) * 100)}%` : '0';
+      barEl.style.backgroundColor = rowColor(row.points, row.max);
     }
+  }
 
-    if (statusEl) statusEl.textContent = 'Error';
-    if (srSummary) srSummary.textContent = `${errorTitleText}. ${errorDescText}`;
-    if (liveRegion) liveRegion.textContent = `${errorTitleText}. ${errorDescText}`;
+  const evidence = breakdown.evidence;
+  const evidenceRow = container.querySelector('[data-ig-row="evidence"]');
+  if (evidenceRow) {
+    const applies = evidence && evidence.points !== 0;
+    evidenceRow.style.display = applies ? 'flex' : 'none';
+    if (applies) {
+      const el = evidenceRow.querySelector('[data-ig-points="evidence"]');
+      if (el) {
+        el.textContent = String(evidence.points);
+        el.title = evidence.note;
+      }
+    }
+  }
+};
+
+/**
+ * @param {HTMLElement} card
+ * @param {Object} result - a score result, or an error display object
+ */
+const updateCard = (card, result) => {
+  if (!card) return;
+  resetCard(card);
+
+  if (result.kind === 'error') {
+    const scoreEl = card.querySelector('[data-ig-score]');
+    const labelEl = card.querySelector('[data-ig-label]');
+    scoreEl.textContent = result.scoreText || '!';
+    scoreEl.style.color = colorToCssVar('danger');
+    labelEl.textContent = result.title;
+    card.querySelector('[data-ig-score-box]').style.display = 'block';
+
+    const box = card.querySelector('[data-ig-error]');
+    box.style.display = 'block';
+    box.querySelector('[data-ig-error-title]').textContent = result.title;
+    box.querySelector('[data-ig-error-desc]').textContent = result.desc;
+
+    const primary = box.querySelector('[data-ig-primary]');
+    primary.hidden = !result.action;
+    if (result.action) {
+      primary.textContent = result.action.label;
+      primary.onclick = result.action.onClick;
+    }
+    announce(card, `${result.title}. ${result.desc}`);
     return;
   }
 
-  // ── Rich result ──
-  const { score, color, label, redFlag, breakdown, tier, tierNotes = [] } = scoreData;
+  const { score, color, label, redFlag, breakdown, notes = [], size } = result;
   const cssColor = colorToCssVar(color);
 
-  if (statusEl) statusEl.textContent = label;
+  const scoreEl = card.querySelector('[data-ig-score]');
+  scoreEl.textContent = `${score}/100`;
+  scoreEl.style.color = cssColor;
+  card.querySelector('[data-ig-label]').textContent = label;
 
-  if (scoreEl) {
-    scoreEl.textContent = `${score}/100`;
-    scoreEl.style.color = cssColor;
+  const badge = card.querySelector('[data-ig-badge]');
+  if (size) {
+    badge.textContent = `${size.stars.toLocaleString('en-US')} stars · ${size.band}`;
+    badge.style.display = 'inline-block';
   }
 
-  if (labelEl) labelEl.textContent = `${label} — ${breakdown.forks.note}`;
+  renderBreakdown(card, breakdown);
 
-  // Tier badge
-  if (tierEl && tier) {
-    tierEl.textContent = `Tier ${tier.tier}: ${tier.name}`;
-    tierEl.style.display = 'inline-block';
-    tierEl.title = tier.description;
+  const notesEl = card.querySelector('[data-ig-notes]');
+  if (notes.length > 0) {
+    notesEl.textContent = notes.join(' · ');
+    notesEl.style.display = 'block';
   }
 
-  // Tier notes
-  if (tierNotesEl && tierNotes.length > 0) {
-    tierNotesEl.style.display = 'block';
-    tierNotesEl.textContent = tierNotes.join(' · ');
-  }
+  if (redFlag) card.querySelector('[data-ig-redflag]').style.display = 'block';
 
-  // Breakdown section
-  if (breakdownEl) {
-    breakdownEl.style.display = 'block';
-
-    const forksPts      = $('[data-ig-forks-pts]');
-    const forksBar      = $('[data-ig-forks-bar]');
-    const commitsPts    = $('[data-ig-commits-pts]');
-    const commitsBar    = $('[data-ig-commits-bar]');
-    const issuesPts     = $('[data-ig-issues-pts]');
-    const issuesBar     = $('[data-ig-issues-bar]');
-    const discussionPts = $('[data-ig-discussion-pts]');
-    const discussionBar = $('[data-ig-discussion-bar]');
-
-    const renderPts = (pts, max) => typeof pts === 'string' ? pts : `${pts}/${max}`;
-
-    const forksColor      = barStatusColor(breakdown.forks.points,      breakdown.forks.max);
-    const commitsColor    = barStatusColor(breakdown.commits.points,    breakdown.commits.max);
-    const issuesColor     = barStatusColor(breakdown.issues.points,     breakdown.issues.max);
-    const discussionColor = breakdown.discussion ? barStatusColor(breakdown.discussion.points, breakdown.discussion.max) : '';
-
-    if (forksPts)      forksPts.textContent      = renderPts(breakdown.forks.points, breakdown.forks.max);
-    if (forksBar)      fillBar(forksBar,      breakdown.forks.points,      breakdown.forks.max,      forksColor);
-    if (commitsPts)    commitsPts.textContent    = renderPts(breakdown.commits.points, breakdown.commits.max);
-    if (commitsBar)    fillBar(commitsBar,    breakdown.commits.points,    breakdown.commits.max,    commitsColor);
-    if (issuesPts)     issuesPts.textContent     = renderPts(breakdown.issues.points, breakdown.issues.max);
-    if (issuesBar)     fillBar(issuesBar,     breakdown.issues.points,     breakdown.issues.max,     issuesColor);
-    if (breakdown.discussion) {
-      if (discussionPts) discussionPts.textContent = renderPts(breakdown.discussion.points, breakdown.discussion.max);
-      if (discussionBar) fillBar(discussionBar, breakdown.discussion.points, breakdown.discussion.max, discussionColor);
-    }
-  }
-
-  // Red Flag banner
-  if (redFlagEl && redFlag) redFlagEl.style.display = 'block';
-
-  // Screen reader summary — tiered narration
-  if (srSummary) {
-    const parts = [
-      `Trust Score: ${score} out of 100, rated ${label}.`,
-    ];
-    if (tier) {
-      parts.push(`Scoring Tier: ${tier.name} (${tier.description}).`);
-    }
-    if (tierNotes.length > 0) {
-      parts.push(`Tier notes: ${tierNotes.join('. ')}.`);
-    }
-
-    const fmt = (b) => typeof b.points === 'string' ? b.points : `${b.points} of ${b.max}`;
-    parts.push(`Fork to Star ratio scored ${fmt(breakdown.forks)}: ${breakdown.forks.note}.`);
-    parts.push(`Commit activity scored ${fmt(breakdown.commits)}: ${breakdown.commits.note}.`);
-    parts.push(`Issue health scored ${fmt(breakdown.issues)}: ${breakdown.issues.note}.`);
-    if (breakdown.discussion) {
-      parts.push(`Discussion depth scored ${fmt(breakdown.discussion)}: ${breakdown.discussion.note}.`);
-    }
-    if (redFlag) {
-      parts.push('Red flag: abnormally low fork ratio for a popular repository.');
-    }
-    srSummary.textContent = parts.join(' ');
-  }
+  // One sentence. The full breakdown is available with the copy button and is
+  // readable in the card itself, so it does not need to be spoken on load.
+  const spoken = [`Integrity Score: ${score} out of 100, ${label}.`];
+  if (redFlag) spoken.push('Red flag: far fewer forks than expected.');
+  announce(card, spoken.join(' '));
 };
 
-// ─── Error display ───────────────────────────────────────────────────────────
+// ─── Errors ──────────────────────────────────────────────────────────────────
 
-const buildErrorDisplay = (error) => {
-  if (error.name === 'GitHubApiError') {
+const openTokenPage = () => window.open(GITHUB_TOKEN_URL, '_blank', 'noopener,noreferrer');
+
+const buildErrorDisplay = (error, { onGrant } = {}) => {
+  if (error?.name === 'GitHubPermissionError') {
+    return {
+      kind: 'error',
+      scoreText: 'N/A',
+      title: 'GitHub API access is blocked',
+      desc: 'This browser has not granted the extension access to api.github.com, so it cannot read repository data. Grant access and the score will load.',
+      action: onGrant ? { label: 'Grant access', onClick: onGrant } : null,
+    };
+  }
+  if (error?.name === 'GitHubApiError') {
     switch (error.status) {
       case 401:
         return {
-          score: '!',
+          kind: 'error',
+          scoreText: '!',
           title: 'Authentication failed',
-          desc: 'The saved token appears to be invalid or revoked. Create a new token, or remove it from the extension Options and try again.',
-          tokenAction: true,
+          desc: 'The saved token is invalid or has been revoked. Create a new token, or remove it from Options and try again.',
+          action: { label: 'Create a token', onClick: openTokenPage },
         };
       case 403:
       case 429: {
-        const retryMsg = error.retryAfter
-          ? ` The quota resets in ${error.retryAfter} seconds.`
-          : ' Please try again later.';
-        if (error.authenticated) {
-          return {
-            score: '!',
-            title: 'GitHub API rate limit reached',
-            desc: `The hourly allowance for your token is used up.${retryMsg}`,
-            tokenAction: false,
+        const retry = error.retryAfter ? ` The quota resets in ${error.retryAfter} seconds.` : ' Try again later.';
+        return error.authenticated
+          ? {
+            kind: 'error',
+            scoreText: '!',
+            title: 'Token rate limit reached',
+            desc: `This hour's allowance for your token is used up.${retry}`,
+            action: null,
+          }
+          : {
+            kind: 'error',
+            scoreText: '!',
+            title: 'Anonymous quota exhausted',
+            desc: `The anonymous allowance is used up, so this repository could not be checked.${retry} A free token raises the limit from 60 to 5,000 requests an hour.`,
+            action: { label: 'Create a token', onClick: openTokenPage },
           };
-        }
-        return {
-          score: '!',
-          title: 'GitHub free quota exhausted',
-          desc: `The extension's free allowance for this hour is used up, so this repository could not be audited.${retryMsg} Adding a free Personal Access Token raises the limit from 60 up to 5,000 requests per hour.`,
-          tokenAction: true,
-        };
       }
       case 404:
         return {
-          score: 'N/A',
+          kind: 'error',
+          scoreText: 'N/A',
           title: 'Repository not found',
-          desc: 'This repository is private, or it may have been renamed or deleted.',
-          tokenAction: false,
+          desc: 'This repository is private, or it has been renamed or deleted.',
+          action: null,
+        };
+      case 0:
+        return {
+          kind: 'error',
+          scoreText: '!',
+          title: 'Could not reach GitHub',
+          desc: 'api.github.com did not answer. Check the connection, then reload the page.',
+          action: null,
         };
       default:
         return {
-          score: '!',
-          title: 'Audit failed',
-          desc: `An unexpected error occurred while fetching repository data (status ${error.status}).`,
-          tokenAction: false,
+          kind: 'error',
+          scoreText: '!',
+          title: 'Check failed',
+          desc: `GitHub answered with an unexpected status (${error.status}).`,
+          action: null,
         };
     }
   }
   return {
-    score: '!',
-    title: 'Audit failed',
-    desc: 'An unexpected error occurred while auditing this repository.',
-    tokenAction: false,
+    kind: 'error',
+    scoreText: '!',
+    title: 'Check failed',
+    desc: 'Something went wrong while reading this repository.',
+    action: null,
   };
 };
 
-// ─── Smart injection with floating fallback ──────────────────────────────────
+// ─── Placement ───────────────────────────────────────────────────────────────
 
-// GitHub has shipped several sidebar markup variants over time. The original
-// `.Layout-sidebar` class was replaced by CSS-module classes (e.g.
-// `CodeViewSidebar-module__borderGrid__<hash>`). The local module name
-// ("borderGrid") is stable even when the hashed suffix changes, so we match on
-// it as a fallback. Order matters: prefer the most specific selector first.
+// GitHub has shipped several sidebar variants. The local CSS-module name
+// ("borderGrid") survives the hashed suffix, so it is matched last.
 const SIDEBAR_SELECTORS = [
   '.Layout-sidebar',
   '[data-component="SplitPageLayout.Pane"] [class*="borderGrid"]',
@@ -520,86 +570,159 @@ const findSidebar = () => {
   return null;
 };
 
-const injectCardIntoSidebar = async () => {
-  const pathParts = window.location.pathname.split('/').filter(Boolean);
-  if (pathParts.length < 2) return;
+// ─── Injection ───────────────────────────────────────────────────────────────
 
-  if (document.getElementById(INTEGRITY_CARD_ID)) return;
+let Page = null;
+let modulesPromise = null;
 
-  const isSmallScreen = window.innerWidth < SMALL_SCREEN_PX;
-  const sidebar = isSmallScreen ? null : findSidebar();
-  const isFloating = !sidebar;
-  const card = createIntegrityCard(isFloating);
+const loadModules = () => {
+  modulesPromise ??= Promise.all([
+    import(chrome.runtime.getURL(MODULE_URLS.storage)),
+    import(chrome.runtime.getURL(MODULE_URLS.service)),
+  ]).then(([storage, service]) => ({ storage, service }));
+  return modulesPromise;
+};
 
-  if (sidebar) {
-    if (sidebar.firstChild) sidebar.insertBefore(card, sidebar.firstChild);
-    else sidebar.appendChild(card);
-  } else {
-    document.body.appendChild(card);
+const currentNwo = () => (Page ? Page.readRepoNwo() : null);
+
+const teardown = () => {
+  document.getElementById(CARD_ID)?.remove();
+  hideReopenButton();
+};
+
+/**
+ * Injects or refreshes the card for the repository this page is showing.
+ * @param {{forceRefresh?: boolean, ignoreDismissed?: boolean}} [options]
+ */
+const injectCard = async ({ forceRefresh = false, ignoreDismissed = false } = {}) => {
+  const nwo = currentNwo();
+  if (!nwo) {
+    teardown();
+    return;
   }
 
-  // Fetch and score
-  const [owner, repo] = pathParts;
-  const repoFullName = `${owner}/${repo}`;
-  const cacheKey = `repo_score_${repoFullName}`;
+  let card = document.getElementById(CARD_ID);
+  if (card && card.dataset.nwo !== nwo) {
+    card.remove();
+    card = null;
+  }
+
+  if (!ignoreDismissed && dismissedSet.has(nwo)) {
+    card?.remove();
+    showReopenButton();
+    return;
+  }
+  hideReopenButton();
+
+  if (!card) {
+    const sidebar = window.innerWidth < SMALL_SCREEN_PX ? null : findSidebar();
+    card = createIntegrityCard(!sidebar);
+    card.dataset.nwo = nwo;
+    if (sidebar) {
+      if (sidebar.firstChild) sidebar.insertBefore(card, sidebar.firstChild);
+      else sidebar.appendChild(card);
+    } else {
+      document.body.appendChild(card);
+    }
+  } else if (forceRefresh) {
+    resetCard(card);
+  }
+
+  const [owner, repo] = nwo.split('/');
+  const cacheKey = Page.repoCacheKey(nwo);
 
   try {
-    const storageUrl = chrome.runtime.getURL('storage.js');
-    const serviceUrl = chrome.runtime.getURL('github-service.js');
-    const [StorageUtil, GitHubService] = await Promise.all([
-      import(storageUrl),
-      import(serviceUrl),
-    ]);
-
-    const cached = await StorageUtil.getWithExpiry(cacheKey);
-    if (cached) {
-      console.debug(`[gh-integrity-guard] Cache hit for ${repoFullName}`);
-      updateCardWithScore(cached);
-      return;
+    const { storage, service } = await loadModules();
+    if (!forceRefresh) {
+      const cached = await storage.getWithExpiry(cacheKey);
+      if (cached && cached.breakdown) {
+        updateCard(card, cached);
+        return;
+      }
     }
 
-    console.debug(`[gh-integrity-guard] Cache miss — fetching data for ${repoFullName}`);
-    const repoData = await GitHubService.fetchRepoMetadata(owner, repo);
-    const scoreData = GitHubService.calculateTrustScore(repoData);
-
-    await StorageUtil.setWithExpiry(cacheKey, scoreData, 1440);
-    updateCardWithScore(scoreData);
+    const data = await service.fetchRepoMetadata(owner, repo);
+    const result = service.calculateTrustScore(data);
+    await storage.setWithExpiry(cacheKey, result, 1440);
+    if (currentNwo() === nwo) updateCard(card, result);
   } catch (error) {
-    console.error(`[gh-integrity-guard] Failed to process ${repoFullName}:`, error);
-    updateCardWithScore(buildErrorDisplay(error));
+    console.error(`[gh-integrity-guard] ${nwo}:`, error);
+    if (currentNwo() !== nwo) return;
+    updateCard(card, buildErrorDisplay(error, {
+      onGrant: async () => {
+        const { service } = await loadModules();
+        const granted = await service.requestApiPermission();
+        if (granted) injectCard({ forceRefresh: true, ignoreDismissed: true });
+      },
+    }));
   }
 };
 
-// ─── Initialization ──────────────────────────────────────────────────────────
+// ─── Waiting for the sidebar ─────────────────────────────────────────────────
 
-const init = () => {
-  // Attempt immediate injection
-  injectCardIntoSidebar();
+let observer = null;
+let observerDeadline = null;
+let lastScan = 0;
 
-  // Handle GitHub's client-side navigation (Turbo/Pjax)
-  document.addEventListener('turbo:load', injectCardIntoSidebar);
-  document.addEventListener('pjax:end', injectCardIntoSidebar);
+/**
+ * Watches the DOM only while the sidebar is missing, at most one scan every
+ * 250 ms and never for more than SIDEBAR_WAIT_MS. GitHub mutates its own DOM
+ * constantly; an unbounded observer would rescan forever for no benefit.
+ */
+const stopObserver = () => {
+  if (observer) observer.disconnect();
+  observer = null;
+  clearTimeout(observerDeadline);
+  observerDeadline = null;
+};
 
-  // Smart MutationObserver: watches for the sidebar and injects once found
-  let observerTimeout = null;
-  const observer = new MutationObserver(() => {
-    if (document.getElementById(INTEGRITY_CARD_ID)) return;
-    const sidebar = findSidebar();
-    if (sidebar) {
-      clearTimeout(observerTimeout);
-      injectCardIntoSidebar();
+const armObserver = () => {
+  stopObserver();
+  if (!currentNwo() || document.getElementById(CARD_ID)) return;
+
+  observer = new MutationObserver(() => {
+    const now = Date.now();
+    if (now - lastScan < 250) return;
+    lastScan = now;
+    if (!currentNwo() || document.getElementById(CARD_ID)) {
+      stopObserver();
+      return;
+    }
+    if (findSidebar()) {
+      stopObserver();
+      injectCard();
     }
   });
-
   observer.observe(document.body, { childList: true, subtree: true });
 
-  // Floating fallback: if sidebar not found after SIDEBAR_WAIT_MS, force inject
-  observerTimeout = setTimeout(() => {
-    if (!document.getElementById(INTEGRITY_CARD_ID)) {
-      console.debug('[gh-integrity-guard] Sidebar not found after timeout — injecting floating card');
-      injectCardIntoSidebar();
-    }
+  observerDeadline = setTimeout(() => {
+    stopObserver();
+    if (currentNwo() && !document.getElementById(CARD_ID)) injectCard();
   }, SIDEBAR_WAIT_MS);
+};
+
+// ─── Start ───────────────────────────────────────────────────────────────────
+
+const onNavigate = () => {
+  injectCard({ forceRefresh: true });
+  armObserver();
+};
+
+const init = async () => {
+  Page = await import(chrome.runtime.getURL(MODULE_URLS.page));
+
+  try {
+    const { storage } = await loadModules();
+    await loadDismissed(storage);
+  } catch (error) {
+    console.warn('[gh-integrity-guard] Storage unavailable; dismissals will not persist.', error);
+  }
+
+  injectCard();
+  armObserver();
+
+  document.addEventListener('turbo:load', onNavigate);
+  document.addEventListener('pjax:end', onNavigate);
 };
 
 init();
