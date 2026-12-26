@@ -109,7 +109,7 @@ const CARD_STYLES = {
     padding: 2px 8px;
     border-radius: 12px;
     margin-top: 6px;
-    background-color: var(--bgColor-neutral-muted, var(--color-neutral-muted, rgba(129,139,152,0.2))));
+    background-color: var(--bgColor-neutral-muted, var(--color-neutral-muted, rgba(129,139,152,0.2)));
     color: var(--fgColor-default, var(--color-fg-default, #1f2328));
   `,
   metricRow: `
@@ -151,7 +151,7 @@ const CARD_STYLES = {
   `,
   errorBox: `
     display: none;
-    background-color: var(--bgColor-danger-muted, var(--color-danger-subtle, rgba(255,129,130,0.1))));
+    background-color: var(--bgColor-danger-muted, var(--color-danger-subtle, rgba(255,129,130,0.1)));
     border: 1px solid var(--borderColor-danger-emphasis, var(--color-danger-emphasis, #cf222e));
     border-radius: 6px;
     padding: 12px;
@@ -268,7 +268,7 @@ const createIntegrityCard = (isFloating = false) => {
 
       <div data-ig-notes style="margin-top:6px;display:none;font-size:12px;color:var(--color-fg-muted);"></div>
 
-      <div data-ig-redflag style="${CARD_STYLES.banner}; background-color:var(--bgColor-danger-muted, var(--color-danger-subtle, rgba(255,129,130,0.1)))); color:var(--fgColor-danger, var(--color-danger-fg, #d1242f)); border:1px solid var(--borderColor-danger-emphasis, var(--color-danger-emphasis, #cf222e));">
+      <div data-ig-redflag style="${CARD_STYLES.banner}; background-color:var(--bgColor-danger-muted, var(--color-danger-subtle, rgba(255,129,130,0.1))); color:var(--fgColor-danger, var(--color-danger-fg, #d1242f)); border:1px solid var(--borderColor-danger-emphasis, var(--color-danger-emphasis, #cf222e));">
         Red flag: far fewer forks than a repository this popular should have
       </div>
 
