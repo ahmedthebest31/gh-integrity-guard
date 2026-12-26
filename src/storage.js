@@ -30,10 +30,34 @@
  * @returns {Promise<void>}
  */
 /**
- * Removes entries whose time to live has passed. Expired entries used to sit in
- * storage until something happened to read them, so a browser that scored a few
- * hundred repositories kept every one of them for good. Called on every write,
- * which is one small local read and keeps the store bounded.
+ * Stores a value in chrome.storage.local with an expiration time.
+ * @param {string} key - The key under which the value is stored.
+ * @param {any} value - The value to store.
+ * @param {number} [ttlInMinutes=1440] - Time to live in minutes (default 24 hours).
+ * @returns {Promise<void>}
+ */
+export const setWithExpiry = async (key, value, ttlInMinutes = 1440) => {
+  const item = {
+    value: value,
+    expiry: Date.now() + ttlInMinutes * 60000,
+  };
+  try {
+    await chrome.storage.local.set({ [key]: item });
+  } catch (error) {
+    // The one moment the store has to shrink is when it will not take a write.
+    // Pruning here keeps the common path to a single set() instead of reading
+    // the whole store on every score.
+    await pruneExpired();
+    try {
+      await chrome.storage.local.set({ [key]: item });
+    } catch (retryError) {
+      console.error(`Error saving to storage with key ${key}:`, retryError);
+    }
+  }
+};
+
+/**
+ * Removes every entry whose time to live has passed.
  * @returns {Promise<void>}
  */
 const pruneExpired = async () => {
@@ -50,19 +74,7 @@ const pruneExpired = async () => {
   }
 };
 
-export const setWithExpiry = async (key, value, ttlInMinutes = 1440) => {
-  try {
-    const now = new Date();
-    const item = {
-      value: value,
-      expiry: now.getTime() + ttlInMinutes * 60000,
-    };
-    await chrome.storage.local.set({ [key]: item });
-    await pruneExpired();
-  } catch (error) {
-    console.error(`Error saving to storage with key ${key}:`, error);
-  }
-};
+
 
 /**
  * Retrieves a value from chrome.storage.local, checking its TTL.

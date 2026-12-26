@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchRepoMetadata, GitHubApiError } from '../src/github-service.js';
+import { fetchRepoMetadata, GitHubApiError, REQUEST_TIMEOUTS } from '../src/github-service.js';
 
 const repoBody = { stargazers_count: 10, forks_count: 1, size: 10, pushed_at: new Date().toISOString(), created_at: new Date(Date.now() - 400 * 86400000).toISOString(), archived: false, disabled: false };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -23,18 +23,17 @@ const route = (overrides = {}) => (url) => {
   return json(repoBody);
 };
 
-test('a 5xx is retried once and then succeeds', async (t) => {
+test('a 5xx is not retried, so one failure does not double the cost', async (t) => {
   let repoCalls = 0;
   stub(t, async (url) => {
     if (String(url).endsWith('/repos/o/r')) {
       repoCalls += 1;
-      if (repoCalls === 1) return new Response('server error', { status: 500 });
+      return new Response('server error', { status: 500 });
     }
     return route()(url);
   });
-  const data = await fetchRepoMetadata('o', 'r');
-  assert.equal(repoCalls, 2);
-  assert.equal(data.stars, 10);
+  await assert.rejects(fetchRepoMetadata('o', 'r'), (error) => error instanceof GitHubApiError && error.status === 500);
+  assert.equal(repoCalls, 1);
 });
 
 test('a 404 is not retried', async (t) => {
@@ -69,4 +68,24 @@ test('a timeout is reported as a timeout, after one retry', async (t) => {
   });
   await assert.rejects(fetchRepoMetadata('o', 'r'), (error) => error instanceof GitHubApiError && error.status === 408);
   assert.equal(calls, 2);
+});
+
+test('a request that never answers times out and the card can recover', async (t) => {
+  const original = REQUEST_TIMEOUTS.request;
+  REQUEST_TIMEOUTS.request = 50;
+  let repoCalls = 0;
+  stub(t, (url, options) => new Promise((resolve, reject) => {
+    if (String(url).endsWith('/repos/o/r')) repoCalls += 1;
+    options.signal.addEventListener('abort', () => {
+      const error = new Error('aborted');
+      error.name = 'AbortError';
+      reject(error);
+    });
+  }));
+  t.after(() => { REQUEST_TIMEOUTS.request = original; });
+  const started = Date.now();
+  await assert.rejects(fetchRepoMetadata('o', 'r'), (error) => error instanceof GitHubApiError && error.status === 408);
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 5000, `took ${elapsed}ms, so the timeout did not fire`);
+  assert.equal(repoCalls, 2, 'one attempt and one retry');
 });

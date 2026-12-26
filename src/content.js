@@ -166,7 +166,7 @@ const CARD_STYLES = {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     padding: 5px 0;
     font-size: 13px;
     color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
@@ -188,9 +188,9 @@ const CARD_STYLES = {
     color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
   `,
   progressTrack: `
-    width: 60px;
-    flex: 0 1 60px;
-    min-width: 40px;
+    width: 44px;
+    flex: 0 1 44px;
+    min-width: 32px;
     height: 6px;
     background-color: var(--borderColor-muted, var(--color-border-muted, #d1d9e0));
     border-radius: 3px;
@@ -517,7 +517,8 @@ const renderBreakdown = (card, breakdown) => {
       }
       const evidenceDetail = evidenceRow.querySelector('[data-ig-detail="evidence"]');
       if (evidenceDetail) {
-        const note = evidence.note ? ` — ${evidence.note.replace(/^Capped: /, '')}` : '';
+        const capped = evidence.note && evidence.note !== 'No cap applied';
+        const note = capped ? ` — ${evidence.note.replace(/^Capped: /, '')}` : '';
         evidenceDetail.textContent = `${evidence.detail || ''}${note}`;
       }
     }
@@ -631,7 +632,7 @@ const buildErrorDisplay = (error, { onGrant } = {}) => {
             kind: 'error',
             scoreText: '!',
             title: 'Anonymous quota exhausted',
-            desc: `The anonymous allowance is used up, so this repository could not be checked.${retry} A free token raises the limit from 60 to 5,000 requests an hour.`,
+            desc: `The anonymous allowance is used up, so this repository could not be checked.${retry} A repository costs five requests, and a free token raises the hourly limit from 60 to 5,000.`,
             action: { label: 'Create a token', onClick: openTokenPage },
           };
       }

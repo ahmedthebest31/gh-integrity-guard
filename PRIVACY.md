@@ -22,7 +22,7 @@ The GitHub Personal Access Token is entirely optional. The Extension works out o
 - It is encrypted with AES-GCM through the browser's native Web Crypto API before it is written.
 - The encryption key is stored in the same local storage area, so the encryption protects the token at rest, for example in a copied browser profile or a storage dump. It cannot protect against code that already runs inside your browser profile, because the Extension has to be able to decrypt without a password.
 - The token is used only to authenticate requests from your browser to `api.github.com`. It is never sent to us, and there is no "us" to send it to.
-- You can replace or delete it at any time from the Options page, and you can revoke it on GitHub at any time.
+- You can replace it (paste a new token) or delete it at any time from the Options page, and you can revoke it on GitHub at any time.
 
 ## Third-party services
 

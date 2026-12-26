@@ -211,12 +211,12 @@ const parseRetryAfter = (headers) => {
  * forever. Fifteen seconds is long enough for a slow mobile connection and
  * short enough that the card can recover on the same page view.
  */
-const REQUEST_TIMEOUT_MS = 15000;
+export const REQUEST_TIMEOUTS = { request: 15000 };
 const RETRY_DELAY_MS = 400;
 
 const fetchWithTimeout = async (url, token) => {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUTS.request);
   try {
     return await fetch(url, { headers: buildHeaders(token), signal: controller.signal });
   } finally {
@@ -258,11 +258,9 @@ const request = async (endpoint, token) => {
         { authenticated },
       );
     }
-    // A 5xx is the server having a bad moment, so it gets the same single retry.
-    if (response.status >= 500 && attempt === 0) {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-      continue;
-    }
+    // A 5xx is not retried: scoring one repository already costs five requests,
+    // and a retry doubles that on every blip for an answer that is unlikely to
+    // differ a moment later.
     break;
   }
 
@@ -499,7 +497,7 @@ const forkSignal = ({ stars, forks }) => {
   return {
     value: clamp01(ratio / SCORE_MODEL.forkRatioTarget),
     ratio,
-    detail: `${forks} fork${forks === 1 ? '' : 's'} for ${stars} star${stars === 1 ? '' : 's'} (${(ratio * 100).toFixed(1)}%)`,
+    detail: `${forks} fork${forks === 1 ? '' : 's'}, ${(ratio * 100).toFixed(1)}% of stars`,
     note: ratio >= SCORE_MODEL.forkRatioTarget
       ? 'Forks in line with stars'
       : ratio < SCORE_MODEL.redFlagForkRatio && stars >= SCORE_MODEL.redFlagStars
@@ -510,7 +508,7 @@ const forkSignal = ({ stars, forks }) => {
 
 const discussionSignal = ({ avgCommentsPerIssue }) => ({
   value: clamp01(avgCommentsPerIssue / SCORE_MODEL.commentsForFullCredit),
-  detail: `${avgCommentsPerIssue.toFixed(1)} comments per issue`,
+  detail: `${avgCommentsPerIssue.toFixed(1)} comments/issue`,
   note: avgCommentsPerIssue >= SCORE_MODEL.commentsForFullCredit
     ? 'Issues get real discussion'
     : avgCommentsPerIssue > 0
@@ -618,7 +616,7 @@ export const calculateTrustScore = (data = {}) => {
   breakdown.evidence = {
     points: score - sum,
     max: 0,
-    detail: `Evidence from ${input.stars} stars and ${input.ageDays} days of history`,
+    detail: `${input.stars} stars, ${input.ageDays} days of history`,
     note: sum > ceiling ? capNote : 'No cap applied',
   };
 

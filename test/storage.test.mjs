@@ -56,13 +56,35 @@ test('decrypting tampered content fails closed', async () => {
   assert.equal(await decryptData(tampered), null);
 });
 
-test('expired entries are pruned when something new is written', async () => {
+test('a write that hits the quota prunes expired entries and retries', async () => {
   area.set('stale_one', { value: 'x', expiry: Date.now() - 60000 });
   area.set('stale_two', { value: 'y', expiry: Date.now() - 1000 });
-  await setWithExpiry('fresh', { score: 7 }, 60);
-  assert.equal(area.has('stale_one'), false, 'expired entries should be removed on write');
-  assert.equal(area.has('stale_two'), false);
-  assert.ok(area.has('fresh'));
+  const realSet = chrome.storage.local.set;
+  let failed = false;
+  chrome.storage.local.set = async (entries) => {
+    if (!failed) { failed = true; throw new Error('QUOTA_BYTES quota exceeded'); }
+    return realSet(entries);
+  };
+  try {
+    await setWithExpiry('fresh', { score: 7 }, 60);
+  } finally {
+    chrome.storage.local.set = realSet;
+  }
+  assert.equal(area.get('stale_one'), undefined, 'expired entries should be removed when the quota rejects a write');
+  assert.equal(area.get('stale_two'), undefined);
+  assert.ok(area.get('fresh'), 'the write should succeed after pruning');
+});
+
+test('a normal write does not read the whole store', async () => {
+  let reads = 0;
+  const realGet = chrome.storage.local.get;
+  chrome.storage.local.get = async (key) => { reads += 1; return realGet(key); };
+  try {
+    await setWithExpiry('quiet', { score: 1 }, 60);
+  } finally {
+    chrome.storage.local.get = realGet;
+  }
+  assert.equal(reads, 0);
 });
 
 test('two encryptions that start together share one key', async () => {
