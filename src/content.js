@@ -50,7 +50,7 @@ const STYLE_SHEET = `
     }
     #${CARD_ID} [data-ig-bar] { display: flex; }
     #${CARD_ID}[data-ig-collapsed="true"] { max-height: none !important; }
-    #${CARD_ID}[data-ig-collapsed="true"] [data-ig-header] { display: none !important; }
+    #${CARD_ID} [data-ig-header] { display: none !important; }
     #${CARD_ID}[data-ig-collapsed="true"] [data-ig-body] { display: none !important; }
     #${CARD_ID}[data-ig-collapsed="false"] { max-height: 60vh !important; overflow-y: auto !important; }
     #${CARD_ID}[data-ig-collapsed="false"] [data-ig-bar] { margin-bottom: 8px; }
@@ -381,6 +381,7 @@ const createIntegrityCard = (isFloating = false) => {
           <span data-ig-bar-flag style="${CARD_STYLES.barFlag}" hidden aria-hidden="true">●</span>
           <span data-ig-chevron aria-hidden="true" style="${CARD_STYLES.chevron}">▴</span>
         </button>
+        <button type="button" data-ig-copy style="${CARD_STYLES.closeBtn}" aria-label="Copy the score breakdown" title="Copy the breakdown">${COPY_ICON_SVG}</button>
         <button type="button" data-ig-dismiss style="${CARD_STYLES.closeBtn}" aria-label="Dismiss the Integrity Score card for this repository">✕</button>
       </div>
 
@@ -436,7 +437,9 @@ const createIntegrityCard = (isFloating = false) => {
   card.querySelector('[data-ig-toggle]')?.addEventListener('click', () => {
     setCollapsed(card, card.dataset.igCollapsed !== 'true');
   });
-  card.querySelector('[data-ig-copy]')?.addEventListener('click', (event) => handleCopy(card, event.currentTarget));
+  card.querySelectorAll('[data-ig-copy]').forEach((btn) => {
+    btn.addEventListener('click', (event) => handleCopy(card, event.currentTarget));
+  });
 
   return card;
 };
@@ -659,8 +662,7 @@ const updateCard = (card, result) => {
     box.querySelector('[data-ig-error-title]').textContent = result.title;
     box.querySelector('[data-ig-error-desc]').textContent = result.desc;
 
-    const copyBtn = card.querySelector('[data-ig-copy]');
-    if (copyBtn) copyBtn.hidden = true;
+    card.querySelectorAll('[data-ig-copy]').forEach((btn) => { btn.hidden = true; });
     setBar(card, { score: result.scoreText || '!', label: result.title, redFlag: false });
     const primary = box.querySelector('[data-ig-primary]');
     primary.hidden = !result.action;
@@ -672,8 +674,7 @@ const updateCard = (card, result) => {
     return;
   }
 
-  const copyBtn = card.querySelector('[data-ig-copy]');
-  if (copyBtn) copyBtn.hidden = false;
+  card.querySelectorAll('[data-ig-copy]').forEach((btn) => { btn.hidden = false; });
 
   const { score, color, label, redFlag, breakdown, notes = [], size } = result;
   setBar(card, { score: `${score}/100`, label, redFlag });
