@@ -29,13 +29,6 @@
  * @param {number} [ttlInMinutes=1440] - Time to live in minutes (default 24 hours).
  * @returns {Promise<void>}
  */
-/**
- * Stores a value in chrome.storage.local with an expiration time.
- * @param {string} key - The key under which the value is stored.
- * @param {any} value - The value to store.
- * @param {number} [ttlInMinutes=1440] - Time to live in minutes (default 24 hours).
- * @returns {Promise<void>}
- */
 export const setWithExpiry = async (key, value, ttlInMinutes = 1440) => {
   const item = {
     value: value,

@@ -101,3 +101,14 @@ test('a null default branch is an empty repository', async (t) => {
   const data = await fetchRepoMetadata('o', 'r');
   assert.equal(data.emptyRepository, true);
 });
+
+test('a 409 on the commits endpoint means an empty repository, not a failed check', async (t) => {
+  stub(t, async (url) => {
+    if (String(url).includes('/commits')) return new Response('{"message":"Git Repository is empty."}', { status: 409 });
+    return route()(url);
+  });
+  const data = await fetchRepoMetadata('o', 'r');
+  assert.equal(data.emptyRepository, true);
+  assert.equal(data.recentCommitsCount, 0);
+  assert.equal(data.stars, 10);
+});

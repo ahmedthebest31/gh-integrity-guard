@@ -15,7 +15,10 @@
 export const formatBreakdown = (result, { nwo = '', labels = {} } = {}) => {
   if (!result || !result.breakdown) return '';
   const lines = [];
-  lines.push(`GitHub Integrity Guard${nwo ? ` (${nwo})` : ''}`);
+  const size = result.size && Number.isFinite(result.size.stars)
+    ? `, ${result.size.stars.toLocaleString('en-US')} stars, ${result.size.band}`
+    : '';
+  lines.push(`GitHub Integrity Guard${nwo ? ` (${nwo})` : ''}${size}`);
   lines.push(`Integrity Score: ${result.score}/100 (${result.label})`);
 
   for (const [key, label] of Object.entries(labels)) {

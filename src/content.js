@@ -33,6 +33,7 @@ const STYLE_ID = 'gh-integrity-guard-style';
  */
 const STYLE_SHEET = `
   #${CARD_ID} { max-width: 100%; }
+  #${CARD_ID} [data-ig-bar] { display: none; }
   @media (max-width: 480px) {
     #${CARD_ID} {
       left: 0 !important;
@@ -332,7 +333,7 @@ const breakdownRowHtml = (key, label) => `
     </span>
     <span style="display:flex;align-items:center;gap:8px;flex:0 0 auto;">
       <span data-ig-points="${key}"></span>
-      <span style="${CARD_STYLES.progressTrack}"><span data-ig-bar="${key}" style="display:block;height:100%;width:0;border-radius:3px;"></span></span>
+      <span style="${CARD_STYLES.progressTrack}"><span data-ig-fill="${key}" style="display:block;height:100%;width:0;border-radius:3px;"></span></span>
     </span>
   </div>`;
 
@@ -517,10 +518,12 @@ const showReopenButton = () => {
     const nwo = currentNwo();
     if (nwo) await forgetDismissed(nwo);
     await injectCard({ ignoreDismissed: true });
-    // The button that had focus has just been removed; put focus on the card's
-    // heading so a keyboard or screen reader user is not dropped at the top of
-    // the page.
-    document.getElementById(HEADING_ID)?.focus();
+    // The button that had focus has just been removed; put focus back on the
+    // card. On a phone the heading is hidden, so the bar's toggle takes it.
+    const target = window.innerWidth <= COLLAPSE_BREAKPOINT
+      ? document.querySelector('[data-ig-toggle]')
+      : document.getElementById(HEADING_ID);
+    target?.focus();
   });
   document.body.appendChild(btn);
 };
@@ -610,7 +613,7 @@ const renderBreakdown = (card, breakdown) => {
     if (!row) continue;
     const pointsEl = container.querySelector(`[data-ig-points="${key}"]`);
     const detailEl = container.querySelector(`[data-ig-detail="${key}"]`);
-    const barEl = container.querySelector(`[data-ig-bar="${key}"]`);
+    const barEl = container.querySelector(`[data-ig-fill="${key}"]`);
     if (pointsEl) pointsEl.textContent = `${row.points}/${row.max}`;
     if (detailEl) detailEl.textContent = row.detail || '';
     if (barEl) {
