@@ -11,7 +11,7 @@ const result = calculateTrustScore({
 });
 
 test('the clipboard text carries the headline and every row with its numbers', () => {
-  const text = formatBreakdown(result, { nwo: 'ahmedthebest31/gh-integrity-guard', labels, now: new Date('2026-12-26T18:00:00Z') });
+  const text = formatBreakdown(result, { nwo: 'ahmedthebest31/gh-integrity-guard', labels });
   assert.match(text, /ahmedthebest31\/gh-integrity-guard/);
   assert.match(text, new RegExp(`Integrity Score: ${result.score}\/100 \\(${result.label}\\)`));
   for (const label of Object.values(labels)) assert.ok(text.includes(`${label}: `), `missing ${label}`);

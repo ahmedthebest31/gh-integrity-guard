@@ -9,10 +9,10 @@
 
 /**
  * @param {Object} result - a score result from calculateTrustScore
- * @param {{nwo?: string, labels?: Object, now?: Date}} [options]
+ * @param {{nwo?: string, labels?: Object}} [options]
  * @returns {string} plain text, empty when there is no score to copy
  */
-export const formatBreakdown = (result, { nwo = '', labels = {}, now = new Date() } = {}) => {
+export const formatBreakdown = (result, { nwo = '', labels = {} } = {}) => {
   if (!result || !result.breakdown) return '';
   const lines = [];
   lines.push(`GitHub Integrity Guard${nwo ? ` — ${nwo}` : ''}`);
@@ -31,6 +31,7 @@ export const formatBreakdown = (result, { nwo = '', labels = {}, now = new Date(
   }
   if (result.redFlag) lines.push('Red flag: far fewer forks than expected');
   if (result.notes?.length) lines.push(`Notes: ${result.notes.join('; ')}`);
-  lines.push(`Checked: ${now.toLocaleString()}`);
+  const checked = result.checkedAt ? new Date(result.checkedAt) : null;
+  lines.push(`Checked: ${checked ? checked.toLocaleString() : 'not recorded (served from the 24 hour cache)'}`);
   return lines.join('\n');
 };
