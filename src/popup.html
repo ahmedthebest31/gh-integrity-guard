@@ -29,18 +29,24 @@
     .metric { display: flex; justify-content: space-between; font-size: 12px; color: #57606a; padding: 3px 0; }
     .empty { text-align: center; color: #57606a; font-size: 13px; padding: 20px 0; }
     .red-flag { background: #ffebe9; color: #cf222e; border: 1px solid #d1242f; border-radius: 6px; padding: 8px; font-size: 12px; font-weight: 600; text-align: center; margin-top: 8px; }
-    .footer { margin-top: 12px; text-align: center; }
+    .footer { margin-top: 12px; }
     .footer button {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
       font: inherit;
       font-size: 12px;
-      color: #0969da;
-      background: none;
-      border: 0;
-      padding: 4px;
+      font-weight: 500;
+      line-height: 20px;
+      padding: 5px 16px;
+      color: #24292f;
+      background-color: #f6f8fa;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
       cursor: pointer;
-      text-decoration: none;
     }
-    .footer button:hover { text-decoration: underline; }
+    .footer button:hover { background-color: #eaeef2; border-color: #8c959f; }
+    .footer button:focus-visible { outline: 3px solid #0969da; outline-offset: 2px; }
     @media (prefers-color-scheme: dark) {
       body { background: #0d1117; color: #c9d1d9; }
       .score-box { border-color: #30363d; }
@@ -49,7 +55,8 @@
       .c-warning { color: #d29922; }
       .c-healthy { color: #3fb950; }
       .red-flag { background: rgba(255,123,114,0.1); color: #ff7b72; border-color: #f85149; }
-      .footer button { color: #4493f8; }
+      .footer button { color: #c9d1d9; background-color: #21262d; border-color: #30363d; }
+      .footer button:hover { background-color: #30363d; border-color: #8b949e; }
     }
   </style>
 </head>
