@@ -22,6 +22,45 @@ const SMALL_SCREEN_PX = 768;
 const OBSERVER_BUDGET_MS = 10000;
 const GITHUB_TOKEN_URL = 'https://github.com/settings/tokens/new';
 
+const STYLE_ID = 'gh-integrity-guard-style';
+
+/**
+ * The card carries its layout inline, which a media query cannot reach, so the
+ * few rules that depend on the screen are !important. Below 480px the floating
+ * card becomes a bottom sheet instead of a 340px box that would sit off the
+ * edge of a phone.
+ */
+const STYLE_SHEET = `
+  #${CARD_ID} { max-width: 100%; }
+  @media (max-width: 480px) {
+    #${CARD_ID} {
+      left: 8px !important;
+      right: 8px !important;
+      bottom: 8px !important;
+      width: auto !important;
+      max-height: 65vh !important;
+      border-radius: 10px !important;
+    }
+    #${REOPEN_ID} {
+      left: 8px !important;
+      right: 8px !important;
+      bottom: 8px !important;
+      text-align: center;
+    }
+  }
+  @media (max-width: 360px) {
+    #${CARD_ID} { padding: 12px !important; }
+  }
+`;
+
+const ensureStyleSheet = () => {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = STYLE_SHEET;
+  (document.head || document.documentElement).appendChild(style);
+};
+
 const MODULE_URLS = {
   page: 'page.js',
   storage: 'storage.js',
@@ -134,7 +173,8 @@ const CARD_STYLES = {
   `,
   progressTrack: `
     width: 60px;
-    flex: 0 0 60px;
+    flex: 0 1 60px;
+    min-width: 40px;
     height: 6px;
     background-color: var(--borderColor-muted, var(--color-border-muted, #d1d9e0));
     border-radius: 3px;
@@ -764,6 +804,7 @@ const armObserver = () => {
 // ─── Start ───────────────────────────────────────────────────────────────────
 
 const onNavigate = () => {
+  ensureStyleSheet();
   // GitHub moves between repositories without a page load. The cache is keyed
   // by repository, so a plain inject reuses a score it already has and reads a
   // new repository once. Forcing a refresh here spent API quota on every
@@ -782,6 +823,7 @@ const init = async () => {
     console.warn('[gh-integrity-guard] Storage unavailable; dismissals will not persist.', error);
   }
 
+  ensureStyleSheet();
   injectCard();
   armObserver();
 
