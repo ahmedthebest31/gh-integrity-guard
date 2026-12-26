@@ -35,13 +35,18 @@ const STYLE_SHEET = `
   #${CARD_ID} { max-width: 100%; }
   @media (max-width: 480px) {
     #${CARD_ID} {
-      left: 8px !important;
-      right: 8px !important;
-      bottom: 16px !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
       width: auto !important;
       max-width: none !important;
-      padding: 10px !important;
-      border-radius: 12px !important;
+      padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+      border-radius: 14px 14px 0 0 !important;
+      border-left: 0 !important;
+      border-right: 0 !important;
+      border-bottom: 0 !important;
+      border-top: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0)) !important;
+      box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.12) !important;
     }
     #${CARD_ID} [data-ig-bar] { display: flex; }
     #${CARD_ID}[data-ig-collapsed="true"] { max-height: none !important; }
@@ -52,7 +57,7 @@ const STYLE_SHEET = `
     #${REOPEN_ID} {
       left: auto !important;
       right: 12px !important;
-      bottom: 12px !important;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
       width: auto !important;
       min-height: 44px !important;
       padding: 6px 14px !important;
@@ -178,15 +183,15 @@ const CARD_STYLES = {
     gap: 8px;
     flex: 1 1 auto;
     min-height: 44px;
-    padding: 8px 12px;
+    padding: 4px 2px;
     font: inherit;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
     text-align: left;
     color: var(--fgColor-default, var(--color-fg-default, #1f2328));
-    background-color: var(--bgColor-default, var(--color-canvas-default, #ffffff));
-    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
-    border-radius: 8px;
+    background: none;
+    border: 0;
+    border-radius: 6px;
     cursor: pointer;
   `,
   barScore: `
@@ -212,11 +217,11 @@ const CARD_STYLES = {
     min-width: 44px;
     min-height: 44px;
     font: inherit;
-    font-size: 16px;
-    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
-    background-color: var(--bgColor-default, var(--color-canvas-default, #ffffff));
-    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
-    border-radius: 8px;
+    font-size: 18px;
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+    background: none;
+    border: 0;
+    border-radius: 6px;
     cursor: pointer;
   `,
   heading: `
