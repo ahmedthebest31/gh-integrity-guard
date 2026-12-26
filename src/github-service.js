@@ -242,29 +242,19 @@ const countOpenIssuesViaSearch = async (owner, repo, token) => {
 };
 
 /**
- * Fallback closed-issue count from the issue list. This path also counts pull
- * requests, so it is only used when the search bucket is unavailable.
+ * The search API is the only endpoint that separates issues from pull
+ * requests. When it is unavailable, both counts come back as null and the issue
+ * signal scores neutral: every other source counts pull requests as issues, so
+ * a repository with a busy pull request queue would read as one with an ignored
+ * issue backlog, and the score would swing by up to 13 points on a rate limit.
+ * A neutral score that says why beats a wrong number.
  */
-const countClosedIssuesViaIssueList = async (owner, repo, token) => {
-  const response = await fetch(`${GITHUB_API}/repos/${owner}/${repo}/issues?state=closed&per_page=1`, {
-    headers: buildHeaders(token),
-  });
-  if (!response.ok) {
-    throw new GitHubApiError(`Issue list request failed (${response.status}).`, response.status, { authenticated: Boolean(token) });
-  }
-  const body = await response.json();
-  if (!Array.isArray(body) || body.length === 0) return 0;
-  const link = response.headers.get('link') || '';
-  const lastMatch = link.match(/[?&]page=(\d+)>;\s*rel="last"/);
-  return lastMatch ? parseInt(lastMatch[1], 10) : body.length;
-};
-
 const countClosedIssues = async (owner, repo, token) => {
   try {
     return await countClosedIssuesViaSearch(owner, repo, token);
   } catch (error) {
-    console.warn('[gh-integrity-guard] Search API unavailable, falling back to the issue list.', error);
-    return await countClosedIssuesViaIssueList(owner, repo, token);
+    console.warn('[gh-integrity-guard] Closed issue count unavailable; scoring issues neutral.', error);
+    return null;
   }
 };
 
@@ -272,7 +262,7 @@ const countOpenIssues = async (owner, repo, token) => {
   try {
     return await countOpenIssuesViaSearch(owner, repo, token);
   } catch (error) {
-    console.warn('[gh-integrity-guard] Search API unavailable, using open_issues_count (includes pull requests).', error);
+    console.warn('[gh-integrity-guard] Open issue count unavailable; scoring issues neutral.', error);
     return null;
   }
 };
@@ -316,11 +306,13 @@ export const fetchRepoMetadata = async (owner, repo) => {
     stars: repoInfo.stargazers_count ?? 0,
     forks: repoInfo.forks_count ?? 0,
     watchers: repoInfo.subscribers_count ?? repoInfo.watchers_count ?? 0,
-    openIssues: openIssuesCount ?? (repoInfo.open_issues_count ?? 0),
+    openIssues: openIssuesCount,
     closedIssues,
     recentCommitsCount: Array.isArray(recentCommits) ? recentCommits.length : 0,
     avgCommentsPerIssue,
     size: repoInfo.size ?? 0,
+    archived: Boolean(repoInfo.archived),
+    disabled: Boolean(repoInfo.disabled),
     daysSinceLastPush: pushedAt ? Math.floor((now - pushedAt.getTime()) / DAY_MS) : Infinity,
     ageDays: createdAt ? Math.floor((now - createdAt.getTime()) / DAY_MS) : 0,
   };
@@ -399,6 +391,14 @@ const activitySignal = ({ recentCommitsCount, daysSinceLastPush }) => {
 };
 
 const issueSignal = ({ openIssues, closedIssues }) => {
+  if (openIssues === null || closedIssues === null) {
+    return {
+      value: 0.5,
+      ratio: null,
+      detail: 'Issue counts unavailable',
+      note: 'GitHub did not report issue counts — scored neutral',
+    };
+  }
   const total = openIssues + closedIssues;
   if (total < SCORE_MODEL.issuesForConfidence) {
     return {
@@ -481,8 +481,8 @@ export const calculateTrustScore = (data = {}) => {
   const input = {
     stars: Math.max(0, Number(data.stars) || 0),
     forks: Math.max(0, Number(data.forks) || 0),
-    openIssues: Math.max(0, Number(data.openIssues) || 0),
-    closedIssues: Math.max(0, Number(data.closedIssues) || 0),
+    openIssues: data.openIssues === null ? null : Math.max(0, Number(data.openIssues) || 0),
+    closedIssues: data.closedIssues === null ? null : Math.max(0, Number(data.closedIssues) || 0),
     recentCommitsCount: Math.max(0, Number(data.recentCommitsCount) || 0),
     avgCommentsPerIssue: Math.max(0, Number(data.avgCommentsPerIssue) || 0),
     size: Math.max(0, Number(data.size) || 0),

@@ -111,6 +111,18 @@ test('missing and non-numeric fields do not throw', () => {
   assert.ok(result.breakdown.activity);
 });
 
+test('unreadable issue counts score neutral instead of a PR-inflated guess', () => {
+  const shared = { stars: 500, forks: 50, size: 800, recentCommitsCount: 30, daysSinceLastPush: 1, ageDays: 800, avgCommentsPerIssue: 3 };
+  const known = score({ ...shared, openIssues: 10, closedIssues: 90 });
+  const unknown = score({ ...shared, openIssues: null, closedIssues: null });
+  const weight = weightsForStars(500).issues;
+  assert.equal(unknown.breakdown.issues.points, Math.round(0.5 * weight));
+  assert.equal(unknown.breakdown.issues.ratio, null);
+  assert.match(unknown.breakdown.issues.note, /neutral/i);
+  assert.ok(Math.abs(unknown.score - known.score) <= 15, `neutral ${unknown.score} against ${known.score}`);
+  assert.equal(sumRows(unknown), unknown.score);
+});
+
 test('more commits never lowers the score for the same repository', () => {
   const shared = { stars: 800, forks: 80, size: 700, daysSinceLastPush: 10, ageDays: 900, openIssues: 5, closedIssues: 25, avgCommentsPerIssue: 1 };
   let previous = -1;
