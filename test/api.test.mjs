@@ -89,3 +89,15 @@ test('a request that never answers times out and the card can recover', async (t
   assert.ok(elapsed < 5000, `took ${elapsed}ms, so the timeout did not fire`);
   assert.equal(repoCalls, 2, 'one attempt and one retry');
 });
+
+test('a response without a default branch field is not called empty', async (t) => {
+  stub(t, route({ '/repos/o/r': () => json({ stargazers_count: 4, forks_count: 0, size: 0, pushed_at: new Date().toISOString(), created_at: new Date(Date.now() - 900 * 86400000).toISOString() }) }));
+  const data = await fetchRepoMetadata('o', 'r');
+  assert.equal(data.emptyRepository, false);
+});
+
+test('a null default branch is an empty repository', async (t) => {
+  stub(t, route({ '/repos/o/r': () => json({ stargazers_count: 0, forks_count: 0, size: 0, default_branch: null, created_at: new Date().toISOString() }) }));
+  const data = await fetchRepoMetadata('o', 'r');
+  assert.equal(data.emptyRepository, true);
+});

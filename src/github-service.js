@@ -372,7 +372,7 @@ export const fetchRepoMetadata = async (owner, repo) => {
     // Only the two unambiguous signs of an empty repository: GitHub answered
     // 409 for its commits, or it has no default branch at all. Size, stars and
     // commit counts can all be zero on a real repository.
-    emptyRepository: !repoInfo.default_branch || (Array.isArray(recentCommits) && recentCommits.__empty === true),
+    emptyRepository: repoInfo.default_branch === null || (Array.isArray(recentCommits) && recentCommits.__empty === true),
     daysSinceLastPush: pushedAt ? Math.floor((now - pushedAt.getTime()) / DAY_MS) : Infinity,
     ageDays: createdAt ? Math.floor((now - createdAt.getTime()) / DAY_MS) : 0,
   };
