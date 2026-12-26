@@ -1,5 +1,25 @@
 /**
- * @fileoverview Utility module for Chrome local storage with TTL and encryption.
+ * @fileoverview Local storage with a time to live, and the token wrapper.
+ *
+ * What the encryption here does and does not do
+ * ---------------------------------------------
+ * The optional Personal Access Token is encrypted with AES-GCM through the
+ * browser's Web Crypto API before it is written to chrome.storage.local. That
+ * protects the token at rest against anything that reads the storage file
+ * without running this extension: a synced profile backup, a copied profile
+ * folder, a storage dump pasted into a bug report. The token is never sent to
+ * any server of ours, and there is no server of ours.
+ *
+ * It is not protection against someone who can run code inside the extension or
+ * inside the browser profile, because the AES key is stored in the same
+ * chrome.storage.local area as the ciphertext, and the extension has to be able
+ * to decrypt without a passphrase. Anyone who can read the ciphertext can read
+ * the key sitting next to it. What actually keeps the token safe is that it
+ * never leaves the browser, that it only needs public read access, and that it
+ * can be revoked on GitHub at any time.
+ *
+ * The scoring cache is not encrypted. It holds no secrets: public repository
+ * numbers and the score computed from them.
  */
 
 /**
@@ -36,12 +56,13 @@ export const getWithExpiry = async (key) => {
       return null;
     }
     
-    const now = new Date();
-    if (now.getTime() > item.expiry) {
+    // An entry with no numeric expiry (an older version, or a corrupted
+    // write) is treated as expired rather than as valid forever.
+    if (typeof item.expiry !== 'number' || Date.now() > item.expiry) {
       await chrome.storage.local.remove(key);
       return null;
     }
-    
+
     return item.value;
   } catch (error) {
     console.error(`Error getting from storage with key ${key}:`, error);
@@ -50,7 +71,8 @@ export const getWithExpiry = async (key) => {
 };
 
 /**
- * Retrieves or generates an AES-GCM encryption key.
+ * Retrieves or generates the AES-GCM key. The key lives in the same storage
+ * area as the ciphertext it protects; see the note at the top of this file.
  * @returns {Promise<CryptoKey>}
  */
 const getEncryptionKey = async () => {
