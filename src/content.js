@@ -117,9 +117,20 @@ const CARD_STYLES = {
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    padding: 4px 0;
+    padding: 5px 0;
+    font-size: 13px;
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+  `,
+  metricLabel: `
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  `,
+  detail: `
     font-size: 12px;
     color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+    overflow-wrap: anywhere;
   `,
   progressTrack: `
     width: 60px;
@@ -194,8 +205,11 @@ const SIGNAL_LABELS = {
 
 const breakdownRowHtml = (key, label) => `
   <div style="${CARD_STYLES.metricRow}" data-ig-row="${key}">
-    <span>${label}</span>
-    <span style="display:flex;align-items:center;gap:8px;">
+    <span style="${CARD_STYLES.metricLabel}">
+      <span>${label}</span>
+      <span data-ig-detail="${key}" style="${CARD_STYLES.detail}"></span>
+    </span>
+    <span style="display:flex;align-items:center;gap:8px;flex:0 0 auto;">
       <span data-ig-points="${key}"></span>
       <span style="${CARD_STYLES.progressTrack}"><span data-ig-bar="${key}" style="display:block;height:100%;width:0;border-radius:3px;"></span></span>
     </span>
@@ -244,7 +258,11 @@ const createIntegrityCard = (isFloating = false) => {
       <div data-ig-breakdown style="margin-top: 10px; display: none;">
         ${Object.entries(SIGNAL_LABELS).map(([key, label]) => breakdownRowHtml(key, label)).join('')}
         <div style="${CARD_STYLES.metricRow}; display:none;" data-ig-row="evidence">
-          <span>Evidence</span><span data-ig-points="evidence"></span>
+          <span style="${CARD_STYLES.metricLabel}">
+            <span>Evidence</span>
+            <span data-ig-detail="evidence" style="${CARD_STYLES.detail}"></span>
+          </span>
+          <span data-ig-points="evidence" style="flex:0 0 auto;"></span>
         </div>
       </div>
 
@@ -393,8 +411,10 @@ const renderBreakdown = (card, breakdown) => {
     const row = breakdown[key];
     if (!row) continue;
     const pointsEl = container.querySelector(`[data-ig-points="${key}"]`);
+    const detailEl = container.querySelector(`[data-ig-detail="${key}"]`);
     const barEl = container.querySelector(`[data-ig-bar="${key}"]`);
     if (pointsEl) pointsEl.textContent = `${row.points}/${row.max}`;
+    if (detailEl) detailEl.textContent = row.detail || '';
     if (barEl) {
       barEl.style.width = row.max > 0 ? `${Math.round((row.points / row.max) * 100)}%` : '0';
       barEl.style.backgroundColor = rowColor(row.points, row.max);
@@ -412,6 +432,8 @@ const renderBreakdown = (card, breakdown) => {
         el.textContent = String(evidence.points);
         el.title = evidence.note;
       }
+      const evidenceDetail = evidenceRow.querySelector('[data-ig-detail="evidence"]');
+      if (evidenceDetail) evidenceDetail.textContent = evidence.detail || '';
     }
   }
 };
