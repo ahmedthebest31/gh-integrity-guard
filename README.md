@@ -154,4 +154,4 @@ Pull requests are welcome. Keep the accessibility bar high: no non-semantic char
 
 ## A note from the developer
 
-I am a blind engineer, and the open source community is what makes it possible for me to write code at all. NVDA is the reason I can use a computer the way I do every day. This extension is my way of giving something back and keeping GitHub honest, one repository at a time. That is also why it is deliberately AI free: pure math, fixed rules, and numbers anyone can check.
+I am a blind engineer, and the open source community is what makes it possible for me to write code at all. NVDA is the reason I can use a computer the way I do every day. This extension is my way of giving something back. That is also why it is deliberately AI free: pure math, fixed rules, and numbers anyone can check.
