@@ -56,10 +56,14 @@ test('a small, unknown repository is never called healthy', () => {
   assert.notEqual(unstarred.label, 'Healthy');
 });
 
-test('a dead repository lands in Danger', () => {
+test('a repository with no evidence is unknown, not dangerous', () => {
   const empty = score({});
   assert.equal(empty.score, 0);
-  assert.equal(empty.color, 'danger');
+  assert.equal(empty.label, 'Too new to judge');
+  assert.notEqual(empty.color, 'danger');
+});
+
+test('a dead but established repository lands in Danger', () => {
 
   const abandoned = score({ stars: 0, size: 900, daysSinceLastPush: 900, ageDays: 1500 });
   assert.equal(abandoned.color, 'danger');

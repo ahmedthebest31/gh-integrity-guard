@@ -461,8 +461,11 @@ const sizeBand = (stars) => {
 };
 
 const labelFor = (score, confidence) => {
-  if (score < 40) return { color: 'danger', label: 'Danger' };
+  // Confidence first: a repository with almost no evidence is unknown, not
+  // dangerous. Testing the score first called every brand new repository
+  // Danger, which reads as an accusation the evidence cannot support.
   if (confidence < SCORE_MODEL.lowConfidenceLabelThreshold) return { color: 'warning', label: 'Too new to judge' };
+  if (score < 40) return { color: 'danger', label: 'Danger' };
   if (score <= 70) return { color: 'warning', label: 'Warning' };
   return { color: 'healthy', label: 'Healthy' };
 };
