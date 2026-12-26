@@ -296,14 +296,37 @@ const loadDismissed = async (storage) => {
   }
 };
 
-const rememberDismissed = async (nwo) => {
-  dismissedSet.add(nwo);
+const MAX_DISMISSED = 200;
+
+/**
+ * Writes the dismissal list, newest last and bounded: it lives in storage for a
+ * year, and a browser that visits hundreds of repositories would otherwise grow
+ * it without limit.
+ */
+const persistDismissed = async () => {
+  const list = [...dismissedSet].slice(-MAX_DISMISSED);
+  dismissedSet.clear();
+  list.forEach((nwo) => dismissedSet.add(nwo));
   try {
     const { setWithExpiry } = await import(chrome.runtime.getURL(MODULE_URLS.storage));
-    await setWithExpiry(DISMISS_KEY, [...dismissedSet], 60 * 24 * 365);
+    await setWithExpiry(DISMISS_KEY, list, 60 * 24 * 365);
   } catch (error) {
-    console.warn('[gh-integrity-guard] Could not save the dismissal.', error);
+    console.warn('[gh-integrity-guard] Could not save the dismissals.', error);
   }
+};
+
+const rememberDismissed = async (nwo) => {
+  dismissedSet.add(nwo);
+  await persistDismissed();
+};
+
+/**
+ * Bringing a card back has to stick, or the next reload hides it again and the
+ * button looks broken.
+ */
+const forgetDismissed = async (nwo) => {
+  dismissedSet.delete(nwo);
+  await persistDismissed();
 };
 
 /**
@@ -328,10 +351,10 @@ const showReopenButton = () => {
   btn.textContent = 'Show Integrity Score';
   btn.setAttribute('aria-label', 'Show the Integrity Score card');
   btn.style.cssText = CARD_STYLES.reopen;
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     btn.remove();
     const nwo = currentNwo();
-    if (nwo) dismissedSet.delete(nwo);
+    if (nwo) await forgetDismissed(nwo);
     injectCard({ ignoreDismissed: true });
   });
   document.body.appendChild(btn);
