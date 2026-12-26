@@ -37,17 +37,26 @@ const STYLE_SHEET = `
     #${CARD_ID} {
       left: 8px !important;
       right: 8px !important;
-      bottom: 8px !important;
+      bottom: 16px !important;
       width: auto !important;
       max-width: none !important;
-      max-height: 65vh !important;
-      border-radius: 10px !important;
+      padding: 10px !important;
+      border-radius: 12px !important;
     }
+    #${CARD_ID} [data-ig-bar] { display: flex; }
+    #${CARD_ID}[data-ig-collapsed="true"] { max-height: none !important; }
+    #${CARD_ID}[data-ig-collapsed="true"] [data-ig-header] { display: none !important; }
+    #${CARD_ID}[data-ig-collapsed="true"] [data-ig-body] { display: none !important; }
+    #${CARD_ID}[data-ig-collapsed="false"] { max-height: 60vh !important; overflow-y: auto !important; }
+    #${CARD_ID}[data-ig-collapsed="false"] [data-ig-bar] { margin-bottom: 8px; }
     #${REOPEN_ID} {
-      left: 8px !important;
-      right: 8px !important;
-      bottom: 8px !important;
-      text-align: center;
+      left: auto !important;
+      right: 12px !important;
+      bottom: 12px !important;
+      width: auto !important;
+      min-height: 44px !important;
+      padding: 6px 14px !important;
+      font-size: 13px !important;
     }
   }
   @media (max-width: 360px) {
@@ -158,6 +167,57 @@ const CARD_STYLES = {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+  `,
+  bar: `
+    align-items: center;
+    gap: 8px;
+  `,
+  barToggle: `
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
+    background-color: var(--bgColor-default, var(--color-canvas-default, #ffffff));
+    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
+    border-radius: 8px;
+    cursor: pointer;
+  `,
+  barScore: `
+    font-size: 16px;
+    font-weight: 700;
+  `,
+  barLabel: `
+    font-weight: 500;
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+  `,
+  barFlag: `
+    color: var(--fgColor-danger, var(--color-danger-fg, #d1242f));
+    font-size: 14px;
+  `,
+  chevron: `
+    margin-left: auto;
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+  `,
+  closeBtn: `
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    font: inherit;
+    font-size: 16px;
+    color: var(--fgColor-default, var(--color-fg-default, #1f2328));
+    background-color: var(--bgColor-default, var(--color-canvas-default, #ffffff));
+    border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
+    border-radius: 8px;
+    cursor: pointer;
   `,
   heading: `
     margin: 0;
@@ -271,6 +331,27 @@ const breakdownRowHtml = (key, label) => `
     </span>
   </div>`;
 
+const COLLAPSE_BREAKPOINT = 480;
+
+/**
+ * On a phone the card starts as a bar with the score, the label and a red flag
+ * dot, so it cannot cover the page or the thumb. Expanding shows the breakdown
+ * and collapses back; the live region stays outside the part that hides, so the
+ * one short announcement rule still holds.
+ */
+const setCollapsed = (card, collapsed, { announceState = true } = {}) => {
+  card.dataset.igCollapsed = collapsed ? 'true' : 'false';
+  const toggle = card.querySelector('[data-ig-toggle]');
+  if (toggle) toggle.setAttribute('aria-expanded', String(!collapsed));
+  const chevron = card.querySelector('[data-ig-chevron]');
+  if (chevron) chevron.textContent = collapsed ? '▴' : '▾';
+  if (announceState) announce(card, collapsed ? 'Score collapsed.' : 'Score expanded.');
+};
+
+const applyDefaultCollapse = (card) => {
+  setCollapsed(card, window.innerWidth <= COLLAPSE_BREAKPOINT, { announceState: false });
+};
+
 /**
  * Builds the card. Nothing here is a live region except the one summary line at
  * the end, which is why the card can be updated repeatedly without a screen
@@ -288,7 +369,17 @@ const createIntegrityCard = (isFloating = false) => {
 
   card.innerHTML = `
     <div class="BorderGrid-cell">
-      <div class="mb-2" style="${CARD_STYLES.header}">
+      <div data-ig-bar style="${CARD_STYLES.bar}">
+        <button type="button" data-ig-toggle aria-expanded="false" aria-controls="gh-integrity-guard-body" style="${CARD_STYLES.barToggle}">
+          <span data-ig-bar-score style="${CARD_STYLES.barScore}">--/100</span>
+          <span data-ig-bar-label style="${CARD_STYLES.barLabel}">Checking…</span>
+          <span data-ig-bar-flag style="${CARD_STYLES.barFlag}" hidden aria-hidden="true">●</span>
+          <span data-ig-chevron aria-hidden="true" style="${CARD_STYLES.chevron}">▴</span>
+        </button>
+        <button type="button" data-ig-dismiss style="${CARD_STYLES.closeBtn}" aria-label="Dismiss the Integrity Score card for this repository">✕</button>
+      </div>
+
+      <div data-ig-header class="mb-2" style="${CARD_STYLES.header}">
         <h2 class="h4" id="${HEADING_ID}" tabindex="-1" style="${CARD_STYLES.heading}">Integrity Score</h2>
         <span style="display:flex;align-items:center;gap:2px;">
           <button type="button" data-ig-copy style="${CARD_STYLES.iconBtn}" aria-label="Copy the score breakdown" title="Copy the breakdown">${COPY_ICON_SVG}</button>
@@ -296,6 +387,7 @@ const createIntegrityCard = (isFloating = false) => {
         </span>
       </div>
 
+      <div id="gh-integrity-guard-body" data-ig-body>
       <div data-ig-score-box style="${CARD_STYLES.scoreBox}">
         <span data-ig-score style="${CARD_STYLES.scoreValue}">--/100</span>
         <p data-ig-label style="${CARD_STYLES.label}">Checking this repository…</p>
@@ -328,12 +420,17 @@ const createIntegrityCard = (isFloating = false) => {
         Red flag: far fewer forks than a repository this popular should have
       </div>
 
+      </div>
+
       <p data-ig-live aria-live="polite" aria-atomic="true" style="${SR_ONLY}"></p>
     </div>
   `;
 
-  card.querySelector('[data-ig-dismiss]')?.addEventListener('click', () => dismissCard());
+  card.querySelectorAll('[data-ig-dismiss]').forEach((btn) => btn.addEventListener('click', () => dismissCard()));
   card.querySelector('[data-ig-error-dismiss]')?.addEventListener('click', () => dismissCard());
+  card.querySelector('[data-ig-toggle]')?.addEventListener('click', () => {
+    setCollapsed(card, card.dataset.igCollapsed !== 'true');
+  });
   card.querySelector('[data-ig-copy]')?.addEventListener('click', (event) => handleCopy(card, event.currentTarget));
 
   return card;
@@ -483,7 +580,17 @@ const resetCard = (card) => {
   if (scoreBox) scoreBox.style.display = 'block';
   card.querySelector('[data-ig-score]').textContent = '--/100';
   card.querySelector('[data-ig-label]').textContent = 'Checking this repository…';
+  setBar(card, { score: '--/100', label: 'Checking…', redFlag: false });
   announce(card, '');
+};
+
+const setBar = (card, { score, label, redFlag }) => {
+  const barScore = card.querySelector('[data-ig-bar-score]');
+  const barLabel = card.querySelector('[data-ig-bar-label]');
+  const barFlag = card.querySelector('[data-ig-bar-flag]');
+  if (barScore) barScore.textContent = score;
+  if (barLabel) barLabel.textContent = label;
+  if (barFlag) barFlag.hidden = !redFlag;
 };
 
 const renderBreakdown = (card, breakdown) => {
@@ -549,6 +656,7 @@ const updateCard = (card, result) => {
 
     const copyBtn = card.querySelector('[data-ig-copy]');
     if (copyBtn) copyBtn.hidden = true;
+    setBar(card, { score: result.scoreText || '!', label: result.title, redFlag: false });
     const primary = box.querySelector('[data-ig-primary]');
     primary.hidden = !result.action;
     if (result.action) {
@@ -563,6 +671,7 @@ const updateCard = (card, result) => {
   if (copyBtn) copyBtn.hidden = false;
 
   const { score, color, label, redFlag, breakdown, notes = [], size } = result;
+  setBar(card, { score: `${score}/100`, label, redFlag });
   const cssColor = colorToCssVar(color);
 
   const scoreEl = card.querySelector('[data-ig-score]');
@@ -747,6 +856,7 @@ const injectCard = async ({ forceRefresh = false, ignoreDismissed = false } = {}
     const sidebar = window.innerWidth < SMALL_SCREEN_PX ? null : findSidebar();
     card = createIntegrityCard(!sidebar);
     card.dataset.nwo = nwo;
+    applyDefaultCollapse(card);
     if (sidebar) {
       if (sidebar.firstChild) sidebar.insertBefore(card, sidebar.firstChild);
       else sidebar.appendChild(card);
