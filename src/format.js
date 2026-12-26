@@ -1,0 +1,36 @@
+/**
+ * @fileoverview The clipboard text for a score.
+ *
+ * Kept out of the content script so it can be tested without a browser: given a
+ * score result it returns the plain text the copy button puts on the clipboard,
+ * one line per row, with the number behind each row and the evidence row when
+ * the cap applies.
+ */
+
+/**
+ * @param {Object} result - a score result from calculateTrustScore
+ * @param {{nwo?: string, labels?: Object, now?: Date}} [options]
+ * @returns {string} plain text, empty when there is no score to copy
+ */
+export const formatBreakdown = (result, { nwo = '', labels = {}, now = new Date() } = {}) => {
+  if (!result || !result.breakdown) return '';
+  const lines = [];
+  lines.push(`GitHub Integrity Guard${nwo ? ` — ${nwo}` : ''}`);
+  lines.push(`Integrity Score: ${result.score}/100 (${result.label})`);
+
+  for (const [key, label] of Object.entries(labels)) {
+    const row = result.breakdown[key];
+    if (!row) continue;
+    const detail = row.detail ? ` — ${row.detail}` : '';
+    lines.push(`${label}: ${row.points}/${row.max}${detail}`);
+  }
+
+  const evidence = result.breakdown.evidence;
+  if (evidence && evidence.points !== 0) {
+    lines.push(`Evidence: ${evidence.points} — ${evidence.note}`);
+  }
+  if (result.redFlag) lines.push('Red flag: far fewer forks than expected');
+  if (result.notes?.length) lines.push(`Notes: ${result.notes.join('; ')}`);
+  lines.push(`Checked: ${now.toLocaleString()}`);
+  return lines.join('\n');
+};

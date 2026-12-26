@@ -41,7 +41,8 @@
       "resources": [
         "page.js",
         "storage.js",
-        "github-service.js"
+        "github-service.js",
+        "format.js"
       ],
       "matches": [
         "https://github.com/*"

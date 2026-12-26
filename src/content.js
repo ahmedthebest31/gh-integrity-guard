@@ -26,6 +26,7 @@ const MODULE_URLS = {
   page: 'page.js',
   storage: 'storage.js',
   service: 'github-service.js',
+  format: 'format.js',
 };
 
 const CARD_STYLES = {
@@ -220,7 +221,7 @@ const createIntegrityCard = (isFloating = false) => {
       <h2 class="h4 mb-2 d-flex flex-justify-between flex-items-center">
         <span>Integrity Score</span>
         <span style="display:flex;align-items:center;gap:2px;">
-          <button type="button" data-ig-copy style="${CARD_STYLES.iconBtn}" aria-label="Copy the score summary" title="Copy score">${COPY_ICON_SVG}</button>
+          <button type="button" data-ig-copy style="${CARD_STYLES.iconBtn}" aria-label="Copy the score breakdown" title="Copy the breakdown">${COPY_ICON_SVG}</button>
           <button type="button" data-ig-dismiss style="${CARD_STYLES.iconBtn}" aria-label="Dismiss the Integrity Score card for this repository" title="Dismiss">✕</button>
         </span>
       </h2>
@@ -323,20 +324,23 @@ const hideReopenButton = () => document.getElementById(REOPEN_ID)?.remove();
 // ─── Copy ────────────────────────────────────────────────────────────────────
 
 const handleCopy = async (card, btn) => {
-  const summary = card.querySelector('[data-ig-live]');
-  const text = summary?.textContent?.trim();
+  const { Format } = await loadModules();
+  const text = Format.formatBreakdown(card.__igResult, {
+    nwo: card.dataset.nwo,
+    labels: SIGNAL_LABELS,
+  });
   if (!text) return;
 
   try {
     await navigator.clipboard.writeText(text);
     btn.innerHTML = CHECK_ICON_SVG;
-    announce(card, 'Score summary copied to the clipboard.');
+    announce(card, 'Score breakdown copied to the clipboard.');
     setTimeout(() => {
       btn.innerHTML = COPY_ICON_SVG;
       announce(card, '');
     }, 2000);
   } catch {
-    announce(card, 'Could not copy the score summary.');
+    announce(card, 'Could not copy the score breakdown.');
   }
 };
 
@@ -368,6 +372,7 @@ const rowColor = (points, max) => {
 // ─── Card update ─────────────────────────────────────────────────────────────
 
 const resetCard = (card) => {
+  card.__igResult = null;
   card.querySelector('[data-ig-error]').style.display = 'none';
   card.querySelector('[data-ig-breakdown]').style.display = 'none';
   card.querySelector('[data-ig-notes]').style.display = 'none';
@@ -418,6 +423,7 @@ const renderBreakdown = (card, breakdown) => {
 const updateCard = (card, result) => {
   if (!card) return;
   resetCard(card);
+  card.__igResult = result;
 
   if (result.kind === 'error') {
     const scoreEl = card.querySelector('[data-ig-score]');
@@ -579,7 +585,8 @@ const loadModules = () => {
   modulesPromise ??= Promise.all([
     import(chrome.runtime.getURL(MODULE_URLS.storage)),
     import(chrome.runtime.getURL(MODULE_URLS.service)),
-  ]).then(([storage, service]) => ({ storage, service }));
+    import(chrome.runtime.getURL(MODULE_URLS.format)),
+  ]).then(([storage, service, Format]) => ({ storage, service, Format }));
   return modulesPromise;
 };
 
