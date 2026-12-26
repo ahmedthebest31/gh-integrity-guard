@@ -95,6 +95,18 @@ test('an established, maintained repository can reach Healthy', () => {
   assert.equal(result.redFlag, false);
 });
 
+test('an archived repository is not scored as abandoned', () => {
+  const shared = { stars: 8000, forks: 900, size: 900, recentCommitsCount: 0, daysSinceLastPush: 900, ageDays: 3000, openIssues: 10, closedIssues: 200, avgCommentsPerIssue: 3 };
+  const live = score(shared);
+  const archived = score({ ...shared, archived: true });
+  const disabled = score({ ...shared, disabled: true });
+  assert.ok(archived.score > live.score, `archived ${archived.score} against live ${live.score}`);
+  assert.equal(archived.breakdown.activity.points, Math.round(0.5 * weightsForStars(8000).activity));
+  assert.equal(disabled.breakdown.activity.points, archived.breakdown.activity.points);
+  assert.ok(!archived.notes.some((note) => /no pushes/i.test(note)));
+  assert.match(archived.breakdown.activity.note, /finished|archived/i);
+});
+
 test('a red flag never reads as Healthy', () => {
   const farmed = score({
     stars: 50000, forks: 100, size: 900, recentCommitsCount: 50,

@@ -368,7 +368,17 @@ export const weightsForStars = (stars) => {
   return Object.fromEntries(SIGNAL_KEYS.map((key, i) => [key, rounded[i]]));
 };
 
-const activitySignal = ({ recentCommitsCount, daysSinceLastPush }) => {
+const activitySignal = ({ recentCommitsCount, daysSinceLastPush, archived, disabled }) => {
+  // A finished repository is not an abandoned one. An archived or disabled
+  // repository is not expected to take commits, so its silence is scored
+  // neutral instead of decaying to zero, and the row says which state it is in.
+  if (archived || disabled) {
+    return {
+      value: 0.5,
+      detail: archived ? 'Archived by its owner' : 'Disabled by GitHub',
+      note: 'A finished repository is not an abandoned one — activity scored neutral',
+    };
+  }
   const volume = clamp01(recentCommitsCount / SCORE_MODEL.commitsForFullCredit);
   let recency = 0;
   if (Number.isFinite(daysSinceLastPush)) {
@@ -488,6 +498,8 @@ export const calculateTrustScore = (data = {}) => {
     size: Math.max(0, Number(data.size) || 0),
     daysSinceLastPush: Number.isFinite(Number(data.daysSinceLastPush)) ? Number(data.daysSinceLastPush) : Infinity,
     ageDays: Math.max(0, Number(data.ageDays) || 0),
+    archived: Boolean(data.archived),
+    disabled: Boolean(data.disabled),
   };
 
   const weights = weightsForStars(input.stars);
@@ -537,7 +549,7 @@ export const calculateTrustScore = (data = {}) => {
     score = 0;
     notes.push('Repository appears to be empty');
   }
-  if (input.daysSinceLastPush > 365) notes.push('No pushes in over a year');
+  if (input.daysSinceLastPush > 365 && !input.archived && !input.disabled) notes.push('No pushes in over a year');
   if (sum > ceiling) notes.push(capNote.replace(/^Capped: /, ''));
 
   // The evidence row keeps the visible rows equal to the headline number: when
