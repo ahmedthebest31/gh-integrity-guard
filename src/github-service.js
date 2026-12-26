@@ -43,10 +43,11 @@ export const SCORE_MODEL = {
   stalePushDays: 365,
 
   /**
-   * Fork-to-star ratio that earns full fork credit: 10%. Popular projects
-   * normally sit between 10% and 25% (React ~20%, VS Code ~18%, the Linux
-   * kernel ~29%), so 10% is the bottom of the normal band: a project reaches
-   * full credit for ordinary adoption without needing a fork-heavy culture.
+   * Fork-to-star ratio that earns full fork credit: 10%. Measured from the API
+   * on 26 December 2026, popular projects sit between 13% and 26% (rust-lang
+   * 13.3%, VS Code 22.3%, Next.js 22.3%, Godot 22.9%, Linux 25.9%), so 10%
+   * sits just below that band: a project reaches full credit for ordinary
+   * adoption without needing a fork-heavy culture.
    */
   forkRatioTarget: 0.1,
 
