@@ -606,9 +606,12 @@ export const calculateTrustScore = (data = {}) => {
 
   if (isEmpty) {
     score = 0;
-    notes.push('Repository appears to be empty');
+    // The evidence row says the repository is empty, so the notes do not repeat
+    // it, and "no pushes in over a year" is not a fact about an empty
+    // repository, it is the same fact said a second way.
+  } else if (input.daysSinceLastPush > 365 && !input.archived && !input.disabled) {
+    notes.push('No pushes in over a year');
   }
-  if (input.daysSinceLastPush > 365 && !input.archived && !input.disabled) notes.push('No pushes in over a year');
   // The cap is explained next to the evidence number, and the red flag has its
   // own banner, so neither is repeated in the notes.
 

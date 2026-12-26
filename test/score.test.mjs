@@ -78,10 +78,12 @@ test('a repository that reports 0 KB is not treated as empty', () => {
   assert.ok(!result.notes.some((note) => /empty/i.test(note)));
 });
 
-test('a repository GitHub reports as empty scores zero and says so', () => {
+test('a repository GitHub reports as empty scores zero and says so once', () => {
   const result = score({ size: 0, emptyRepository: true });
   assert.equal(result.score, 0);
-  assert.ok(result.notes.some((note) => /empty/i.test(note)));
+  assert.match(result.breakdown.evidence.note, /empty repository/i);
+  assert.ok(!result.notes.some((note) => /empty/i.test(note)), 'the notes must not repeat it');
+  assert.ok(!result.notes.some((note) => /no pushes/i.test(note)), 'an empty repository has no pushes to report');
 
   // Zero size, zero stars, zero forks, no issues and no commits is not proof
   // of an empty repository, and must not be treated as one.
