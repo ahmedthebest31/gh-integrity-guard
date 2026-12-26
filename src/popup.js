@@ -58,8 +58,12 @@ const init = async () => {
     if (cached && cached.breakdown) {
       renderScore(cached);
     } else {
-      document.getElementById('popup-content').innerHTML =
-        `<p class="empty">No score cached for <strong>${nwo}</strong> yet. Open the repository page and it will be checked.</p>`;
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      const name = document.createElement('strong');
+      name.textContent = nwo;
+      empty.append('No score cached for ', name, ' yet. Open the repository page and it will be checked.');
+      document.getElementById('popup-content').replaceChildren(empty);
     }
   } catch (error) {
     console.error('[gh-integrity-guard] Popup error:', error);
