@@ -16,12 +16,5 @@ build/
 .env
 secret.json
 
-# prd and text files 
-PROGRESS_TRACKER.md
-prd.md
-*.txt
-st/
-token.txt
-
 # local-only dev assets
 dev/

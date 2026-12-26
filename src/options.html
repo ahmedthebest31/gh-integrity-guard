@@ -175,7 +175,8 @@
 <body>
     <main class="container" role="main">
         <h1>GitHub API (Optional)</h1>
-        <p>The extension works out of the box using GitHub's free API limit. Adding a token is optional and only raises the limit. Your token is encrypted and stored locally.</p>
+        <p>The extension works out of the box using GitHub's free API limit. Adding a token is optional and only raises the limit. Your token is encrypted and stored locally, and it is never sent anywhere except to GitHub.</p>
+        <p>When you create the token, give it <strong>no scopes at all</strong>. The extension only reads public repository data, so a token with no boxes ticked is enough, and it can do nothing else if it ever leaks.</p>
         
         <form id="options-form">
             <label for="pat-input">Personal Access Token (Optional)</label>
@@ -186,7 +187,7 @@
                 aria-describedby="pat-description"
             >
             <div id="pat-description" class="visually-hidden">
-                Optional: enter a GitHub Personal Access Token to raise the extension's rate limit from the free 60 requests per hour to 5,000.
+                Optional: enter a GitHub Personal Access Token to raise the extension's rate limit from the free 60 requests per hour to 5,000. The token needs no scopes.
             </div>
 
             <div class="actions">
@@ -195,7 +196,7 @@
                 <button type="button" id="token-link-btn" class="btn btn-secondary" aria-label="Open GitHub page to create a new Personal Access Token">Create a Token</button>
             </div>
             
-            <div id="status-message" class="status" role="alert" aria-live="polite"></div>
+            <div id="status-message" class="status" role="status" aria-live="polite" aria-atomic="true"></div>
         </form>
     </main>
     <script type="module" src="options.js"></script>

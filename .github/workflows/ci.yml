@@ -1,20 +1,27 @@
 name: CI
 
-# Pull requests need at least one check run: the Dependabot auto-merge
-# workflow only enables auto-merge once every check on the head commit has
-# passed, and it fails closed when a pull request has no checks at all.
+# Every branch, not just main: the extension is developed on branches, and a
+# check that only runs after a merge cannot stop a broken merge. Pull requests
+# need at least one check run too, because the Dependabot auto-merge workflow
+# fails closed when a pull request has no checks at all.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ['**']
 
 permissions:
   contents: read
+
+# A new push to the same branch makes the previous run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     name: test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -24,10 +31,14 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Validate the extension manifest
+      - name: Syntax-check every script
         run: |
-          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('src/manifest.json','utf8'));for(const k of ['manifest_version','name','version']){if(!m[k]){console.error('src/manifest.json is missing '+k);process.exit(1)}}console.log('manifest ok: '+m.name+' '+m.version)"
+          set -euo pipefail
+          for file in src/*.js test/*.mjs; do
+            node --check "$file"
+          done
+          echo "syntax ok"
 
-      - name: Run the unit tests
+      - name: Run the tests
         working-directory: test
         run: node --test

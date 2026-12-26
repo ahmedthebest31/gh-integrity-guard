@@ -1,10 +1,15 @@
 {
   "manifest_version": 3,
   "name": "GitHub Integrity Guard",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "See a 0 to 100 trust score on any GitHub repository. Stars, forks, commits and issues checked locally. No AI, no tracking.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://github.com/*", "https://api.github.com/*"],
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://github.com/*",
+    "https://api.github.com/*"
+  ],
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -22,15 +27,25 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://github.com/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://github.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["storage.js", "github-service.js"],
-      "matches": ["https://github.com/*"]
+      "resources": [
+        "page.js",
+        "storage.js",
+        "github-service.js"
+      ],
+      "matches": [
+        "https://github.com/*"
+      ]
     }
   ],
   "options_ui": {
@@ -42,7 +57,9 @@
       "id": "gh-integrity-guard@ahmedthebest31.com",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": ["none"]
+        "required": [
+          "none"
+        ]
       }
     }
   }

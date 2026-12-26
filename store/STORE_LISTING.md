@@ -4,6 +4,17 @@
 
 GitHub Integrity Guard
 
+## Listing metadata (must match the repository)
+
+| Field | Value |
+| --- | --- |
+| Licence | GPL-3.0 (the repository licence, `LICENSE`) |
+| Chrome category | Developer Tools |
+| Firefox category | Developer Tools |
+| Data collected | None |
+| Homepage | https://github.com/ahmedthebest31/gh-integrity-guard |
+| Support | https://github.com/ahmedthebest31/gh-integrity-guard/issues |
+
 ## Short description (Chrome: "Summary" field, max 132 chars; Firefox: "Summary")
 
 0 to 100 trust score for GitHub repos. Checks stars, forks, commits & issues locally. Pure formula, zero AI, zero tracking.
@@ -13,6 +24,8 @@ GitHub Integrity Guard
 Is this GitHub repository trustworthy?
 
 GitHub Integrity Guard is a 100% open-source, lightweight browser extension built with zero external dependencies. It shows a plain trust score from 0 to 100 directly on every GitHub repository you visit, exposing inflated metrics and highlighting healthy projects.
+
+It reads public repository data from GitHub's API and nothing else. There is no other network destination, no account, and no server of ours.
 
 The score is calculated from four measurable signals:
 - the ratio of forks to stars (tiered by repository size so smaller or newer projects are never penalized),
@@ -24,7 +37,7 @@ Pure formula, zero AI hallucinations
 This is not an AI product. There are no black-box models, no guesswork, and zero hallucinations. The score is computed using a fixed, transparent formula: the exact same repository always gets the exact same score. Every metric comes straight from numbers you can check yourself on the repository page.
 
 How it works
-The extension reads public data through GitHub's API, computes the score on your own machine, and displays the card in the repository sidebar (or as a resilient floating card). Audits are cached locally for 24 hours to prevent redundant requests and keep your usage minimal.
+The extension reads public data through GitHub's API, computes the score on your own machine, and displays the card in the repository sidebar (or as a resilient floating card). A repository that is too new or too unstarred to carry evidence is capped and labelled "Too new to judge" instead of being called healthy. Audits are cached locally for 24 hours to prevent redundant requests and keep your usage minimal.
 
 Engineered for accessibility
 Built with strict accessibility standards, rejecting cluttered charts in favor of pure semantic structure:

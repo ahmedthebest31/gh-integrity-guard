@@ -5,103 +5,131 @@
 [![Chrome Web Store: Install](https://img.shields.io/badge/Chrome_Web_Store-Install-1a73e8?logo=chrome&logoColor=white)](https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla)
 [![Firefox Add-ons: Install](https://img.shields.io/badge/Firefox_Add--ons-Install-ff7139?logo=firefox&logoColor=white)](https://addons.mozilla.org/firefox/addon/github-integrity-guard/)
 
-GitHub Integrity Guard is a browser extension that shows a clear trust score from 0 to 100 on every GitHub repository you visit. It reads public repository data through the official GitHub API, calculates the score entirely inside your browser, and shows the result in the repository sidebar (or as a floating card when the sidebar is missing).
+GitHub Integrity Guard is a browser extension that shows a 0 to 100 trust score on every GitHub repository you open. It reads public repository data from GitHub's API and nothing else, calculates the score inside your browser, and puts the result in the repository sidebar, or in a floating card when there is no sidebar.
 
-The whole point is simple: star counts are easy to fake, so we look past them. The score is built from four measurable signals:
+The point is simple: stars are easy to fake, so the score looks past them. Four signals decide it:
 
-- the ratio of forks to stars,
-- commit activity over the last 90 days,
-- how quickly issues get closed,
-- and how much real community discussion is going on.
+- how much the project is worked on,
+- how quickly its issues get closed,
+- how many forks it earns for its stars,
+- and whether its issues actually get discussed.
 
-There is no AI anywhere in this project. No black-box models, no guesswork, no tracking, no servers. The same repository always gets the same score, and every number behind it can be checked by hand on the repository page.
+There is no AI in this project. No models, no guesswork, no tracking, no servers. The same repository always gets the same score, and every number behind it can be checked by hand on the repository page.
 
----
-
-## How the score works
-
-The score uses a fixed, transparent formula with four tiers, so small or new projects are never punished for not having thousands of stars:
-
-- Tier 1 (Incubator, under 200 stars) — small and new projects are trusted by default and only penalized if they are completely dormant for more than a year.
-- Tier 2 (Growth, 200 to 5,000 stars) — focused on activity. Rewards a steady commit cadence and healthy issue discussions over raw fork counts.
-- Tier 3 (Established, 5,000 to 10,000 stars) — balanced check of community adoption and ongoing work.
-- Tier 4 (High-Traffic, over 10,000 stars) — the strictest rules. If the fork-to-star ratio drops below 3%, the score is capped at 30 to catch inflated metrics.
-
-The result is color-coded: red under 40 (danger), yellow up to 70 (warning), and green above that (healthy). Successful audits are cached locally for 24 hours, so revisiting the same repository does not burn extra requests from your GitHub quota.
-
----
-
-## Accessibility
-
-The extension is built for screen readers first — it is written by a blind developer, and every design choice follows from that:
-
-- When a repository loads, a visually-hidden aria-live region reads a short summary of the score to your screen reader.
-- The floating card can be dismissed and opened entirely from the keyboard.
-- A dedicated button copies the full metrics breakdown to the clipboard and confirms the copy out loud.
-- No charts, no graphs, no images — the card is plain text that a screen reader can read top to bottom.
-
----
+![The Integrity Score card in a GitHub repository sidebar, showing 83 out of 100, Healthy, with the four signal rows and their points](store/screenshots/01%20-%20Card%20in%20the%20repository%20sidebar.png)
 
 ## Install
 
-### From the official stores
+From the official stores:
 
-<a href="https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla" style="display:inline-block;margin:4px 12px 4px 0;padding:12px 22px;background:#1a73e8;color:#ffffff;border-radius:8px;font-weight:600;text-decoration:none;">Install for Chrome</a> <a href="https://addons.mozilla.org/firefox/addon/github-integrity-guard/" style="display:inline-block;margin:4px 0;padding:12px 22px;background:#c43a16;color:#ffffff;border-radius:8px;font-weight:600;text-decoration:none;">Install for Firefox</a>
+- [Install for Chrome](https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla)
+- [Install for Firefox](https://addons.mozilla.org/firefox/addon/github-integrity-guard/)
 
-### From source
+From source:
 
-If you prefer to inspect or build the code yourself:
+1. Clone this repository.
+2. Open your browser's extension page (`chrome://extensions`, or `about:debugging` in Firefox).
+3. Turn on Developer Mode.
+4. Choose "Load unpacked" (or "Load Temporary Add-on") and select the `src` folder inside the clone.
 
-1. Clone this repository locally.
-2. Open your browser's extension management page (chrome://extensions, or about:debugging in Firefox).
-3. Enable Developer Mode.
-4. Click Load Unpacked (or Load Temporary Add-on) and select the `src` folder inside the cloned project.
+The extension asks for no setup. A GitHub token is optional and only raises the API limit from 60 to 5,000 requests an hour.
 
----
+## How the score works
+
+Each of the four signals is scored from 0 to 1, weighted, and summed to 100. The weights move with the size of the repository, so a project is never pushed over a cliff because it gained one star. The four rows in the card, plus the evidence row when it applies, always add up to the number at the top.
+
+| Stars | Activity | Issues | Forks | Discussion |
+| --- | --- | --- | --- | --- |
+| 1 | 55 | 25 | 0 | 20 |
+| 200 | 40 | 30 | 20 | 10 |
+| 5,000 and above | 30 | 30 | 30 | 10 |
+
+Between those rows the weights are interpolated on a log scale of the star count. Fork ratio is worth nothing below 200 stars: with a handful of stars the ratio is noise, and nobody forking a two star project is not a defect.
+
+### The signals, and every threshold
+
+| Signal | Full credit at | Why that number |
+| --- | --- | --- |
+| Commit activity | 30 commits in 90 days, plus a push within 30 days | One commit every three days is a maintained project. Daily commits are not a health signal, and one commit is not maintenance. The recency half separates "quiet but alive" from "abandoned", fading to zero at a year. |
+| Issue handling | 70% of issues closed | Maintainers who close most of what is opened are keeping up. Below that the backlog grows faster than it is worked. |
+| Issue confidence | 5 issues | Under five, one closed issue out of one is not a 100% resolution rate, so issue handling is scored neutral instead. |
+| Fork ratio | 10% forks per star | Popular projects sit between 10% and 25% (React about 20%, VS Code about 18%, the Linux kernel about 29%), so 10% is the bottom of the normal band. |
+| Discussion | 3 comments per recent issue | A repository where issues average three replies has people using it. One where issues get none is a code drop. |
+| Evidence | 200 stars and 180 days old | Stars say other people looked. Age says the project survived. Both are needed before a score is worth reading. |
+
+### Too new to judge
+
+A brand new repository with three commits is not a healthy project, it is an unknown one. So the score is capped by how much evidence exists: the ceiling is 40 out of 100 at zero confidence and rises continuously to 100 as stars and age arrive. Below 35% confidence the card says "Too new to judge" instead of "Warning", because the number is mostly the absence of evidence. This is what stops a dead repository with no stars from being called excellent.
+
+### Red flag
+
+On a repository with 10,000 stars or more, a fork ratio under 2% is far outside the normal band and is the shape star farming leaves behind. The card shows a red flag and the score cannot read Healthy. The flag is a suspicion, not proof, so it lands at the top of Warning rather than in Danger.
+
+### Colour bands
+
+| Score | Label |
+| --- | --- |
+| 0 to 39 | Danger |
+| 40 to 70 | Warning |
+| 71 to 100 | Healthy |
+
+Successful checks are cached locally for 24 hours, so revisiting a repository does not spend your API quota twice.
+
+## What the score is not
+
+It is an activity and health indicator built from public numbers. It helps you tell a maintained project from an abandoned one, and a suspiciously popular one from a popular one. It is not a code audit, it says nothing about whether the code is safe to run, and a low score is not an accusation.
+
+## Accessibility
+
+The extension is built for screen readers first, by a developer who uses one:
+
+- Exactly one polite live region, carrying one short sentence: the score, the label, and a red flag if there is one. Nothing is announced twice, and the card itself is not a live region.
+- The card is plain text and real buttons. No charts, no graphs, no images to describe.
+- Every control is reachable with Tab and works with Enter and Space.
+- Dismissing the card hides it for that repository and leaves a "Show Integrity Score" button in its place, so it can always be brought back from the keyboard.
+- The copy button puts the full breakdown on the clipboard and confirms it out loud.
 
 ## Privacy
 
-The extension works without any account or setup. An optional GitHub Personal Access Token only raises your API limit from 60 to 5,000 requests per hour:
+- The only host the extension ever contacts is `https://api.github.com`, for public repository data. Nothing is sent anywhere else, and there is no server of ours.
+- The optional token is encrypted with AES-GCM through the browser's Web Crypto API before it is stored. The key is stored in the same local area, so this protects the token at rest, against a copied profile or a storage dump, and not against code already running inside your browser profile. The token only needs public read access and can be revoked on GitHub at any time.
+- Scores are cached for 24 hours. The cache holds public numbers only.
+- No telemetry, no analytics, no third party scripts, no external fonts.
 
-- The token is encrypted locally with AES-GCM using the browser's native Web Crypto API and never leaves your machine.
-- You can update or permanently delete it anytime from the Options page.
-- There is no telemetry, no analytics, and no server of ours. Nothing is collected.
+See [PRIVACY.md](PRIVACY.md) for the full policy and [SECURITY.md](SECURITY.md) for how to report a problem.
 
-See [PRIVACY.md](PRIVACY.md) for the full policy.
+## Development
 
----
+No build step, no dependencies. The extension is plain JavaScript loaded unpacked from `src`.
+
+- `src/github-service.js` holds the API calls and the whole scoring model, with every threshold and its reasoning next to it.
+- `src/page.js` decides whether the current page is a repository, using GitHub's own `octolytics-dimension-repository_nwo` meta tag.
+- `src/content.js` places the card and handles the announcements.
+- `src/storage.js` is the 24 hour cache and the token wrapper.
+- `test/` runs on Node's built-in test runner against `src/` directly: `cd test && node --test`.
 
 ## Store listing assets
 
-Everything used to publish the extension on the Chrome Web Store and Firefox Add-ons lives in the `store/` folder:
+Everything used to publish the extension lives in `store/`:
 
-- `store/STORE_LISTING.md` — the listing copy for both stores.
-- `store/icon-128.png` and `store/icon-512.png` — the official icons.
-- `store/promo-440x280.png` — the Chrome Web Store promo tile.
-- `store/screenshots/` — five 1280x800 screenshots (one full page plus one card per scoring tier).
-- `store/originals/` — the high-resolution 2x captures the screenshots were resized from.
-
----
+- `store/STORE_LISTING.md`: the listing copy for both stores.
+- `store/icon-128.png` and `store/icon-512.png`: the product icon.
+- `store/promo-440x280.png`: the Chrome Web Store promo tile.
+- `store/screenshots/`: five 1280x800 screenshots: the card in a repository sidebar, the "too new to judge" state, and the danger, red flag and warning states.
 
 ## Roadmap
 
-- A community reporting layer so inaccurate scores can be flagged manually.
-- Localization of the screen-reader announcements, including Arabic.
-
----
+- A community reporting layer so inaccurate scores can be flagged by hand.
+- Localized screen reader announcements, including Arabic.
 
 ## Contributing
 
-Pull requests are welcome. Keep the accessibility bar high: no non-semantic charts, and every change must remain fully navigable by keyboard and screen reader. Please follow the [Conventional Commits](https://www.conventionalcommits.org/) specification. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+Pull requests are welcome. Keep the accessibility bar high: no non-semantic charts, and every change has to stay navigable by keyboard and screen reader. Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
----
+## License
 
-### 📄 License
-
-[GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html) — see the [LICENSE](LICENSE) file for details.
-
----
+[GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html), see [LICENSE](LICENSE).
 
 ## A note from the developer
 
-Being a blind engineer, the open-source community is what makes it possible for me to write code at all — NVDA is the reason I can use a computer the way I do every day. This extension is my way of giving back and keeping GitHub honest, one repository at a time. That is why it is deliberately AI-free: pure math, deterministic rules, and numbers anyone can read.
+I am a blind engineer, and the open source community is what makes it possible for me to write code at all. NVDA is the reason I can use a computer the way I do every day. This extension is my way of giving something back and keeping GitHub honest, one repository at a time. That is also why it is deliberately AI free: pure math, fixed rules, and numbers anyone can check.
