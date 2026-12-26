@@ -17,44 +17,30 @@ GitHub Integrity Guard
 
 ## Short description (Chrome: "Summary" field, max 132 chars; Firefox: "Summary")
 
-0 to 100 trust score for GitHub repos. Checks stars, forks, commits & issues locally. Pure formula, zero AI, zero tracking.
+Pure formula, zero AI. A 0 to 100 trust score on every GitHub repo, so star farming stops working.
 
 ## Detailed description (Chrome: "Detailed description"; Firefox: "Detailed description")
 
-Is this GitHub repository trustworthy?
+Star farming works. You see a repository with 20,000 stars, you assume it is worth your time, and sometimes it is a launch that went well and nothing since.
 
-GitHub Integrity Guard is a 100% open-source, lightweight browser extension built with zero external dependencies. It shows a plain trust score from 0 to 100 directly on every GitHub repository you visit, exposing inflated metrics and highlighting healthy projects.
+GitHub Integrity Guard is a browser extension that scores every repository from 0 to 100 while you browse, so the numbers stop being the whole story.
 
-It reads public repository data from GitHub's API and nothing else. There is no other network destination, no account, and no server of ours.
+How it scores
+It is a pure formula, not AI. Four public numbers go in: recent commit activity, how quickly issues get closed, forks earned per star, and whether issues get discussed. A fixed formula turns them into one score. No model reads the code, no server does the thinking, and the same repository always gets the same score. Every number behind it is on the page you are already looking at, so you can check the work yourself.
 
-The score is calculated from four measurable signals:
-- the ratio of forks to stars (tiered by repository size so smaller or newer projects are never penalized),
-- commit activity over the last 90 days,
-- how quickly issues get closed,
-- and organic community discussion depth.
+Built to see past the tricks
+Stars alone barely count. Forks only start to matter after 200 stars, because a fork ratio on a two star project is noise. A repository too new to have evidence says "Too new to judge" instead of pretending to know. And a huge repository with almost no forks gets a red flag, because that is the shape star farming leaves behind.
 
-Pure formula, zero AI hallucinations
-This is not an AI product. There are no black-box models, no guesswork, and zero hallucinations. The score is computed using a fixed, transparent formula: the exact same repository always gets the exact same score. Every metric comes straight from numbers you can check yourself on the repository page.
+No setup, nothing to sign up for
+Install it and it works, on GitHub's free anonymous limit of 60 requests an hour. A personal access token is optional and only raises that limit to 5,000. If you add one it is encrypted on your device before it is stored, and you can change it or delete it from the options page whenever you like. Nothing here depends on handing over an account.
 
-How it works
-The extension reads public data through GitHub's API, computes the score on your own machine, and displays the card in the repository sidebar (or as a resilient floating card). A repository that is too new or too unstarred to carry evidence is capped and labelled "Too new to judge" instead of being called healthy. Audits are cached locally for 24 hours to prevent redundant requests and keep your usage minimal.
+Private by design
+The GitHub API is the only thing it ever contacts. No telemetry, no analytics, no third-party scripts, no account, no server of ours.
 
-Engineered for accessibility
-Built with strict accessibility standards, rejecting cluttered charts in favor of pure semantic structure:
-- Instant screen-reader announcements via aria-live regions upon loading.
-- Full keyboard navigation across every UI element and setting.
-- Accessible one-click shortcut to copy the full metrics breakdown to your clipboard.
+Works with a screen reader
+I am a blind developer and I use it every day with NVDA. The card is plain text and real buttons, no charts. One short spoken announcement per page instead of a wall of text, every control reachable from the keyboard, and a copy button that puts the full breakdown on your clipboard.
 
-Zero telemetry & full token control
-- No setup required: works instantly on GitHub's free anonymous limit (60 requests/hour).
-- Optional PAT boost: adding a Personal Access Token is entirely optional and only raises the limit to 5,000 requests/hour.
-- Local encryption: tokens are encrypted locally on your device via AES-GCM and never leave your browser.
-- Full control: update, change, or permanently delete your stored token at any time directly from the Options page.
-- Absolute privacy: no tracking, no analytics, and zero external servers.
+What it is not
+A code audit. It will not tell you whether the code is safe to run. It tells you whether a project is alive, maintained and discussed, which is the question you are asking before you clone it.
 
-What the score is not
-The score is an activity and health indicator built from public data. It helps you quickly spot suspicious repositories and understand active ones. It is not an absolute security guarantee; treat it as one reliable signal among many.
-
-100% Open Source:
-Inspect the code or contribute directly on GitHub:
-https://github.com/ahmedthebest31/gh-integrity-guard
+Free, open source, GPL-3.0, on Chrome and Firefox. Code and issues: github.com/ahmedthebest31/gh-integrity-guard
