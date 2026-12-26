@@ -171,6 +171,11 @@ const CARD_STYLES = {
     color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
     overflow-wrap: anywhere;
   `,
+  notes: `
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+  `,
   progressTrack: `
     width: 60px;
     flex: 0 1 60px;
@@ -306,7 +311,7 @@ const createIntegrityCard = (isFloating = false) => {
         </div>
       </div>
 
-      <div data-ig-notes style="margin-top:6px;display:none;font-size:12px;color:var(--color-fg-muted);"></div>
+      <div data-ig-notes style="${CARD_STYLES.notes}; display:none;"></div>
 
       <div data-ig-redflag style="${CARD_STYLES.banner}; background-color:var(--bgColor-danger-muted, var(--color-danger-subtle, rgba(255,129,130,0.1))); color:var(--fgColor-danger, var(--color-danger-fg, #d1242f)); border:1px solid var(--borderColor-danger-emphasis, var(--color-danger-emphasis, #cf222e));">
         Red flag: far fewer forks than a repository this popular should have
