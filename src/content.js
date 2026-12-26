@@ -16,6 +16,7 @@
 
 const CARD_ID = 'gh-integrity-guard-card';
 const REOPEN_ID = 'gh-integrity-guard-reopen';
+const HEADING_ID = 'gh-integrity-guard-heading';
 const DISMISS_KEY = 'gh_integrity_dismissed';
 const SIDEBAR_WAIT_MS = 3000;
 const SMALL_SCREEN_PX = 768;
@@ -38,6 +39,7 @@ const STYLE_SHEET = `
       right: 8px !important;
       bottom: 8px !important;
       width: auto !important;
+      max-width: none !important;
       max-height: 65vh !important;
       border-radius: 10px !important;
     }
@@ -109,7 +111,7 @@ const CARD_STYLES = {
     font-weight: 600;
     cursor: pointer;
     color: var(--fgColor-default, var(--color-fg-default, #1f2328));
-    background-color: var(--bgColor-overlay, var(--color-canvas-overlay, #ffffff));
+    background-color: var(--bgColor-default, var(--color-canvas-default, #ffffff));
     box-shadow: 0 8px 20px rgba(0,0,0,0.35);
   `,
   iconBtn: `
@@ -150,6 +152,15 @@ const CARD_STYLES = {
     margin-top: 6px;
     background-color: var(--bgColor-neutral-muted, var(--color-neutral-muted, rgba(129,139,152,0.2)));
     color: var(--fgColor-default, var(--color-fg-default, #1f2328));
+  `,
+  header: `
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  `,
+  heading: `
+    margin: 0;
   `,
   metricRow: `
     display: flex;
@@ -277,13 +288,13 @@ const createIntegrityCard = (isFloating = false) => {
 
   card.innerHTML = `
     <div class="BorderGrid-cell">
-      <h2 class="h4 mb-2 d-flex flex-justify-between flex-items-center">
-        <span>Integrity Score</span>
+      <div class="mb-2" style="${CARD_STYLES.header}">
+        <h2 class="h4" id="${HEADING_ID}" tabindex="-1" style="${CARD_STYLES.heading}">Integrity Score</h2>
         <span style="display:flex;align-items:center;gap:2px;">
           <button type="button" data-ig-copy style="${CARD_STYLES.iconBtn}" aria-label="Copy the score breakdown" title="Copy the breakdown">${COPY_ICON_SVG}</button>
           <button type="button" data-ig-dismiss style="${CARD_STYLES.iconBtn}" aria-label="Dismiss the Integrity Score card for this repository" title="Dismiss">✕</button>
         </span>
-      </h2>
+      </div>
 
       <div data-ig-score-box style="${CARD_STYLES.scoreBox}">
         <span data-ig-score style="${CARD_STYLES.scoreValue}">--/100</span>
@@ -400,7 +411,11 @@ const showReopenButton = () => {
     btn.remove();
     const nwo = currentNwo();
     if (nwo) await forgetDismissed(nwo);
-    injectCard({ ignoreDismissed: true });
+    await injectCard({ ignoreDismissed: true });
+    // The button that had focus has just been removed; put focus on the card's
+    // heading so a keyboard or screen reader user is not dropped at the top of
+    // the page.
+    document.getElementById(HEADING_ID)?.focus();
   });
   document.body.appendChild(btn);
 };
@@ -501,7 +516,10 @@ const renderBreakdown = (card, breakdown) => {
         el.title = evidence.note;
       }
       const evidenceDetail = evidenceRow.querySelector('[data-ig-detail="evidence"]');
-      if (evidenceDetail) evidenceDetail.textContent = evidence.detail || '';
+      if (evidenceDetail) {
+        const note = evidence.note ? ` — ${evidence.note.replace(/^Capped: /, '')}` : '';
+        evidenceDetail.textContent = `${evidence.detail || ''}${note}`;
+      }
     }
   }
 };
@@ -528,15 +546,20 @@ const updateCard = (card, result) => {
     box.querySelector('[data-ig-error-title]').textContent = result.title;
     box.querySelector('[data-ig-error-desc]').textContent = result.desc;
 
+    const copyBtn = card.querySelector('[data-ig-copy]');
+    if (copyBtn) copyBtn.hidden = true;
     const primary = box.querySelector('[data-ig-primary]');
     primary.hidden = !result.action;
     if (result.action) {
       primary.textContent = result.action.label;
       primary.onclick = result.action.onClick;
     }
-    announce(card, `${result.title}. ${result.desc}`);
+    announce(card, `${result.title}.`);
     return;
   }
+
+  const copyBtn = card.querySelector('[data-ig-copy]');
+  if (copyBtn) copyBtn.hidden = false;
 
   const { score, color, label, redFlag, breakdown, notes = [], size } = result;
   const cssColor = colorToCssVar(color);
@@ -748,6 +771,7 @@ const injectCard = async ({ forceRefresh = false, ignoreDismissed = false } = {}
 
     const data = await service.fetchRepoMetadata(owner, repo);
     const result = service.calculateTrustScore(data);
+    result.checkedAt = Date.now();
     await storage.setWithExpiry(cacheKey, result, 1440);
     if (currentNwo() === nwo) updateCard(card, result);
   } catch (error) {
