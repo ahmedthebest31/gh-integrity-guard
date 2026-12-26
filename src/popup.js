@@ -36,6 +36,13 @@ const renderScore = (result) => {
     html += `<div class="metric"><span>${title}</span><span>${row.points}/${row.max}</span></div>`;
   }
 
+  const evidence = breakdown?.evidence;
+  if (evidence && evidence.points !== 0) {
+    // The card shows this line, so the popup has to as well: without it the
+    // rows did not add up to the number above them.
+    html += `<div class="metric"><span>Evidence</span><span>${evidence.points}</span></div>`;
+  }
+
   if (redFlag) {
     html += '<div class="red-flag">Red flag: far fewer forks than expected</div>';
   }

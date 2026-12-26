@@ -614,11 +614,15 @@ export const calculateTrustScore = (data = {}) => {
 
   // The evidence row keeps the visible rows equal to the headline number: when
   // the ceiling binds, the difference is shown as its own line.
+  let evidenceNote = 'No cap applied';
+  if (isEmpty) evidenceNote = 'Empty repository, so nothing counts';
+  else if (sum > ceiling) evidenceNote = capNote;
+
   breakdown.evidence = {
     points: score - sum,
     max: 0,
     detail: `${input.stars} stars, ${input.ageDays} days of history`,
-    note: sum > ceiling ? capNote : 'No cap applied',
+    note: evidenceNote,
   };
 
   const { color, label } = labelFor(score, confidence);

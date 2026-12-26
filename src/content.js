@@ -376,10 +376,12 @@ const createIntegrityCard = (isFloating = false) => {
   card.innerHTML = `
     <div class="BorderGrid-cell">
       <div data-ig-bar style="${CARD_STYLES.bar}">
+        <h2 class="h4" style="${SR_ONLY}">Integrity Score</h2>
         <button type="button" data-ig-toggle aria-expanded="false" aria-controls="gh-integrity-guard-body" style="${CARD_STYLES.barToggle}">
           <span data-ig-bar-score style="${CARD_STYLES.barScore}">--/100</span>
           <span data-ig-bar-label style="${CARD_STYLES.barLabel}">Checking…</span>
           <span data-ig-bar-flag style="${CARD_STYLES.barFlag}" hidden aria-hidden="true">●</span>
+          <span data-ig-bar-flag-text style="${SR_ONLY}" hidden>Red flag</span>
           <span data-ig-chevron aria-hidden="true" style="${CARD_STYLES.chevron}">▴</span>
         </button>
         <button type="button" data-ig-copy style="${CARD_STYLES.closeBtn}" aria-label="Copy the score breakdown" title="Copy the breakdown">${COPY_ICON_SVG}</button>
@@ -602,6 +604,8 @@ const setBar = (card, { score, label, redFlag }) => {
   if (barScore) barScore.textContent = score;
   if (barLabel) barLabel.textContent = label;
   if (barFlag) barFlag.hidden = !redFlag;
+  const barFlagText = card.querySelector('[data-ig-bar-flag-text]');
+  if (barFlagText) barFlagText.hidden = !redFlag;
 };
 
 const renderBreakdown = (card, breakdown) => {
@@ -629,19 +633,16 @@ const renderBreakdown = (card, breakdown) => {
     evidenceRow.style.display = applies ? 'flex' : 'none';
     if (applies) {
       const el = evidenceRow.querySelector('[data-ig-points="evidence"]');
-      if (el) {
-        el.textContent = String(evidence.points);
-        el.title = evidence.note;
-      }
+      if (el) el.textContent = String(evidence.points);
       const evidenceDetail = evidenceRow.querySelector('[data-ig-detail="evidence"]');
       if (evidenceDetail) {
-        // The red flag has its own banner a few pixels below, so repeating it
-        // here said the same thing twice. Only the low-confidence cap, which
-        // has no banner, is explained in the row, as its own sentence.
-        const lowConfidence = evidence.note
+        // The reason is visible text, not a title attribute nothing can reach.
+        // The red flag is left out because its banner a few pixels below says
+        // it in full; everything else is explained here, in one short sentence.
+        const explain = evidence.note
           && evidence.note !== 'No cap applied'
           && !/red flag/i.test(evidence.note);
-        const note = lowConfidence ? `. ${evidence.note.replace(/^Capped: /, '')}` : '';
+        const note = explain ? `. ${evidence.note.replace(/^Capped: /, '')}` : '';
         evidenceDetail.textContent = `${evidence.detail || ''}${note}`;
       }
     }
