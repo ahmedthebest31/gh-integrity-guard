@@ -206,18 +206,67 @@ const parseRetryAfter = (headers) => {
   return null;
 };
 
+/**
+ * A hung request used to leave the card saying "Checking this repository…"
+ * forever. Fifteen seconds is long enough for a slow mobile connection and
+ * short enough that the card can recover on the same page view.
+ */
+const REQUEST_TIMEOUT_MS = 15000;
+const RETRY_DELAY_MS = 400;
+
+const fetchWithTimeout = async (url, token) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { headers: buildHeaders(token), signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const readJson = async (response, authenticated) => {
+  try {
+    return await response.json();
+  } catch {
+    // A captive portal or an HTML error page is not a repository. Say so
+    // instead of letting a raw SyntaxError escape to the console.
+    throw new GitHubApiError('GitHub answered with something that is not JSON.', response.status, { authenticated });
+  }
+};
+
 const request = async (endpoint, token) => {
   const authenticated = Boolean(token);
+  const url = `${GITHUB_API}${endpoint}`;
   let response;
-  try {
-    response = await fetch(`${GITHUB_API}${endpoint}`, { headers: buildHeaders(token) });
-  } catch (error) {
-    // A blocked host permission surfaces as a rejected fetch, not a status.
-    if (!(await hasApiPermission())) throw new GitHubPermissionError();
-    throw new GitHubApiError('Could not reach api.github.com.', 0, { authenticated });
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await fetchWithTimeout(url, token);
+    } catch (error) {
+      // A blocked host permission surfaces as a rejected fetch, not a status.
+      if (!(await hasApiPermission())) throw new GitHubPermissionError();
+      const timedOut = error?.name === 'AbortError';
+      // One retry: a dropped connection or a slow answer is worth a second
+      // try, a missing host permission or a dead network is not.
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+        continue;
+      }
+      throw new GitHubApiError(
+        timedOut ? 'GitHub did not answer in time.' : 'Could not reach api.github.com.',
+        timedOut ? 408 : 0,
+        { authenticated },
+      );
+    }
+    // A 5xx is the server having a bad moment, so it gets the same single retry.
+    if (response.status >= 500 && attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      continue;
+    }
+    break;
   }
 
-  if (response.ok) return await response.json();
+  if (response.ok) return await readJson(response, authenticated);
 
   if (response.status === 403 || response.status === 429) {
     const retryAfter = parseRetryAfter(response.headers);

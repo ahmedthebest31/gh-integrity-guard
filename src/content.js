@@ -583,6 +583,14 @@ const buildErrorDisplay = (error, { onGrant } = {}) => {
           desc: 'api.github.com did not answer. Check the connection, then reload the page.',
           action: null,
         };
+      case 408:
+        return {
+          kind: 'error',
+          scoreText: '!',
+          title: 'GitHub did not answer in time',
+          desc: 'The request took longer than 15 seconds, twice. Reload the page to try again.',
+          action: null,
+        };
       default:
         return {
           kind: 'error',
