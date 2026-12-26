@@ -5,38 +5,19 @@
 [![Chrome Web Store: Install](https://img.shields.io/badge/Chrome_Web_Store-Install-1a73e8?logo=chrome&logoColor=white)](https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla)
 [![Firefox Add-ons: Install](https://img.shields.io/badge/Firefox_Add--ons-Install-ff7139?logo=firefox&logoColor=white)](https://addons.mozilla.org/firefox/addon/github-integrity-guard/)
 
-GitHub Integrity Guard is a browser extension that shows a 0 to 100 trust score on every GitHub repository you open. It reads public repository data from GitHub's API and nothing else, calculates the score inside your browser, and puts the result in the repository sidebar, or in a floating card when there is no sidebar.
+Star farming works. You see a repository with 20,000 stars, you assume it is worth your time, and sometimes it is a launch that went well and nothing since.
 
-The point is simple: stars are easy to fake, so the score looks past them. Four signals decide it:
-
-- how much the project is worked on,
-- how quickly its issues get closed,
-- how many forks it earns for its stars,
-- and whether its issues actually get discussed.
-
-There is no AI in this project. No models, no guesswork, no tracking, no servers. The same repository always gets the same score, and every number behind it can be checked by hand on the repository page.
+GitHub Integrity Guard is a browser extension that scores every repository from 0 to 100 while you browse, so the numbers stop being the whole story. It reads public repository data from GitHub's API and nothing else, calculates the score inside your browser, and puts the result in the repository sidebar, or in a floating card when there is no sidebar.
 
 ![The Integrity Score card in a GitHub repository sidebar, showing 83 out of 100, Healthy, with the four signal rows and their points](store/screenshots/01%20-%20Card%20in%20the%20repository%20sidebar.png)
 
-## Install
+## How it scores
 
-From the official stores:
+It is a pure formula, not AI. Four public numbers go in: recent commit activity, how quickly issues get closed, forks earned per star, and whether issues get discussed. Each one is scored from 0 to 1, weighted, and summed to 100. The weights move with the size of the repository, so a project is never pushed over a cliff because it gained one star. No model reads the code, no server does the thinking, and the same repository always gets the same score. Every number behind it is on the page you are already looking at, so you can check the work yourself.
 
-- [Install for Chrome](https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla)
-- [Install for Firefox](https://addons.mozilla.org/firefox/addon/github-integrity-guard/)
+Stars alone barely count. Forks only start to matter after 200 stars, because a fork ratio on a two star project is noise. A repository too new to have evidence says "Too new to judge" instead of pretending to know, and a huge repository with almost no forks gets a red flag, because that is the shape star farming leaves behind.
 
-From source:
-
-1. Clone this repository.
-2. Open your browser's extension page (`chrome://extensions`, or `about:debugging` in Firefox).
-3. Turn on Developer Mode.
-4. Choose "Load unpacked" (or "Load Temporary Add-on") and select the `src` folder inside the clone.
-
-The extension asks for no setup. A GitHub token is optional and only raises the API limit from 60 to 5,000 requests an hour.
-
-## How the score works
-
-Each of the four signals is scored from 0 to 1, weighted, and summed to 100. The weights move with the size of the repository, so a project is never pushed over a cliff because it gained one star. The four rows in the card, plus the evidence row when it applies, always add up to the number at the top.
+The four rows in the card, plus the evidence row when it applies, always add up to the number at the top.
 
 | Stars | Activity | Issues | Forks | Discussion |
 | --- | --- | --- | --- | --- |
@@ -97,9 +78,27 @@ On a repository with 10,000 stars or more, a fork ratio under 2% is far outside 
 
 Successful checks are cached locally for 24 hours, so revisiting a repository does not spend your API quota twice.
 
-## What the score is not
+## What it is not
 
-It is an activity and health indicator built from public numbers. It helps you tell a maintained project from an abandoned one, and a suspiciously popular one from a popular one. It is not a code audit, it says nothing about whether the code is safe to run, and a low score is not an accusation.
+A code audit. It will not tell you whether the code is safe to run. It tells you whether a project is alive, maintained and discussed, which is the question you are asking before you clone it.
+
+It is an activity and health indicator built from public numbers: it helps you tell a maintained project from an abandoned one, and a suspiciously popular one from a popular one. A low score is not an accusation.
+
+## Install
+
+From the official stores:
+
+- [Install for Chrome](https://chromewebstore.google.com/detail/github-integrity-guard/ffmjlnmfgggbfpiidebpfdehfipehcla)
+- [Install for Firefox](https://addons.mozilla.org/firefox/addon/github-integrity-guard/)
+
+From source:
+
+1. Clone this repository.
+2. Open your browser's extension page (`chrome://extensions`, or `about:debugging` in Firefox).
+3. Turn on Developer Mode.
+4. Choose "Load unpacked" (or "Load Temporary Add-on") and select the `src` folder inside the clone.
+
+The extension asks for no setup. A GitHub token is optional and only raises the API limit from 60 to 5,000 requests an hour.
 
 ## Accessibility
 
