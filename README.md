@@ -53,7 +53,7 @@ Between those rows the weights are interpolated on a log scale of the star count
 | Commit activity | 30 commits in 90 days, plus a push within 30 days | One commit every three days is a maintained project. Daily commits are not a health signal, and one commit is not maintenance. The recency half separates "quiet but alive" from "abandoned", fading to zero at a year. |
 | Issue handling | 70% of issues closed | Maintainers who close most of what is opened are keeping up. Below that the backlog grows faster than it is worked. |
 | Issue confidence | 5 issues | Under five, one closed issue out of one is not a 100% resolution rate, so issue handling is scored neutral instead. |
-| Fork ratio | 10% forks per star | Popular projects sit between 10% and 25% (React about 20%, VS Code about 18%, the Linux kernel about 29%), so 10% is the bottom of the normal band. |
+| Fork ratio | 10% forks per star | Measured from the GitHub API on 26 December 2026, popular projects sit between 13% and 26%: rust-lang/rust 13.3%, microsoft/vscode 22.3%, vercel/next.js 22.3%, godotengine/godot 22.9%, torvalds/linux 25.9%. Full credit starts at 10%, just below the bottom of that band, so ordinary adoption earns it without a fork-heavy culture. |
 | Discussion | 3 comments per recent issue | A repository where issues average three replies has people using it. One where issues get none is a code drop. |
 | Evidence | 200 stars and 180 days old | Stars say other people looked. Age says the project survived. Both are needed before a score is worth reading. |
 
