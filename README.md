@@ -57,6 +57,28 @@ Between those rows the weights are interpolated on a log scale of the star count
 | Discussion | 3 comments per recent issue | A repository where issues average three replies has people using it. One where issues get none is a code drop. |
 | Evidence | 200 stars and 180 days old | Stars say other people looked. Age says the project survived. Both are needed before a score is worth reading. |
 
+### The formula, in full
+
+The model lives in `src/github-service.js`: `calculateTrustScore()` computes the score, `weightsForStars()` the weights, and every threshold is a named constant in `SCORE_MODEL`.
+
+1. Each signal scores from 0 to 1:
+
+| Signal | Value |
+| --- | --- |
+| Activity | `0.6 × min(1, commits90 / 30) + 0.4 × recency`, where recency is 1 up to 30 days after the last push, 0 at a year, and falls linearly between the two |
+| Issues | `min(1, (closed / (open + closed)) / 0.7)`, or 0.5 when the repository has fewer than 5 issues in total |
+| Forks | `min(1, (forks / stars) / 0.10)`, or 0 when it has no stars |
+| Discussion | `min(1, averageCommentsPerIssue / 3)` across the 30 most recently updated issues, pull requests excluded |
+
+2. Each signal becomes points: `points = round(signal × weight)`.
+3. The weights come from the anchors above, interpolated on `log10(stars)`. With `t = (log10(stars) − log10(lower)) / (log10(upper) − log10(lower))`, each weight is `lower + (upper − lower) × t`. The four are then rounded to whole points by largest remainder so they always total exactly 100, and above 5,000 stars they stop moving.
+4. `score = min(Σ points, ceiling)`, where `ceiling = round(40 + 60 × confidence)` and `confidence = 0.5 × min(1, stars / 200) + 0.5 × min(1, ageDays / 180)`. A red flag lowers the ceiling to 70, and a repository with no commits in 90 days and a size of 0 scores 0.
+5. When the ceiling binds, the card shows the difference as an evidence row, so the visible rows still add up to the number at the top.
+
+Worked example, measured on 26 December 2026 for `sindresorhus/awesome`. At 558,863 stars the weights are 30 / 30 / 30 / 10. No commits in 90 days and a push 115 days ago give `0.4 × (1 − 85/335) = 0.298`, so 9 points. 352 closed and 15 open issues are a 96% closure rate, past the 70% target, so the full 30. 39,313 forks for 558,863 stars is 7.0%, so `0.7 × 30 = 21`. The 30 most recently updated issues average 111.5 comments, past the target of 3, so the full 10. That is 9 + 30 + 21 + 10 = 70. Confidence is 1, so nothing is capped and the card reads 70/100, Warning.
+
+A repository that fills every row but carries little evidence shows the cap instead. `ahmedthebest31/PureLink-Android` on the same day: 44 + 29 + 15 + 12 = 100, confidence 0.63, so the ceiling is 78 and the card reads 78/100 with an evidence row of −22.
+
 ### Too new to judge
 
 A brand new repository with three commits is not a healthy project, it is an unknown one. So the score is capped by how much evidence exists: the ceiling is 40 out of 100 at zero confidence and rises continuously to 100 as stars and age arrive. Below 35% confidence the card says "Too new to judge" instead of "Warning", because the number is mostly the absence of evidence. This is what stops a dead repository with no stars from being called excellent.
